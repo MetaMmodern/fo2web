@@ -1406,3 +1406,32 @@ body[data-phase="ready"] .launch-status .status-sub { display: none; }
 .runtime-notes > * { display: block; }
 .runtime-notes .text-btn { padding: 0; }
 .runtime-notes .msg { margin-top: 12px; }
+
+/* Secondary project links remain visible below the launcher menu while loading. */
+.project-links {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 8px;
+  margin-top: 14px;
+  padding-top: 8px;
+  border-top: 1px solid #45413a;
+  color: #baa989;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.project-links a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 8px;
+  color: #baa989;
+  text-decoration: none;
+  cursor: pointer;
+}
+.project-links a:hover { color: #ffe3a6; text-decoration: underline; }
+.project-links a:focus-visible { outline: 2px solid #ffe39b; outline-offset: 3px; border-radius: 2px; }
