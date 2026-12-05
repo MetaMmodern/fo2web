@@ -23,6 +23,9 @@ export interface ProcessOptions {
   onDataDone?: (id: number) => void;
   /** the full size of the game data the server can provide */
   onDataTotal?: (bytes: number) => void;
+  /** Optional bounded lifecycle signals, without exposing raw errors to analytics. */
+  onInitStage?: (stage: 'game_assets' | 'wasm_initialization') => void;
+  onInitFailure?: (category: 'game_assets' | 'wasm_initialization') => void;
 }
 
 export interface GameProcess {
@@ -85,11 +88,12 @@ export async function startProcess(o: ProcessOptions): Promise<GameProcess> {
   };
 
   const io = new Worker(new URL('/host/io-worker.js', import.meta.url), { type: 'module', name: 'io' });
+  o.onInitStage?.('game_assets');
   workers.push(io);
   await new Promise<void>((res, rej) => {
     io.onmessage = (e) => {
       if (e.data.t === 'io-ready') { o.onDataTotal?.(e.data.dataTotal); res(); }
-      else if (e.data.t === 'io-error') rej(new Error(e.data.msg));
+      else if (e.data.t === 'io-error') { o.onInitFailure?.('game_assets'); rej(new Error(e.data.msg)); }
     };
     io.postMessage({ memory, ctl: ctlBuf, rpc, cfg });
   });
@@ -100,6 +104,7 @@ export async function startProcess(o: ProcessOptions): Promise<GameProcess> {
     else if (m.t === 'data-progress') o.onDataProgress?.(m.id, m.got, m.total, m.downloaded);
     else if (m.t === 'data-done') o.onDataDone?.(m.id);
   };
+  o.onInitStage?.('wasm_initialization');
 
   for (let s = 0; s < pool; s++) ctl[CTL_POOL + 4 * s] = POOL_NONE;   // each worker makes its slot idle when ready
   let started = 0, starting = 0, mostBusy = 0;
@@ -109,7 +114,7 @@ export async function startProcess(o: ProcessOptions): Promise<GameProcess> {
     const ready = new Promise<void>(res => {
       w.onmessage = (e) => { if (e.data.t === 'ready') { starting--; w.onmessage = onMsg; res(); } else onMsg(e); };
     });
-    w.onerror = (e) => o.onNote?.(`[pool] game worker ${s}: ${e.message}`);
+    w.onerror = (e) => { o.onInitFailure?.('wasm_initialization'); o.onNote?.(`[pool] game worker ${s}: ${e.message}`); };
     w.postMessage({ mod: o.module, memory, ctl: ctlBuf, rpc, slot: s, pool, cfg });
     workers.push(w);
     return ready;

@@ -17,6 +17,7 @@ export interface CommonOptions {
 }
 
 export interface RendererOptions extends CommonOptions {
+  onFirstFrame?(): void;
   /** NFSU2_WIDTH/HEIGHT the game was started with: the canvas size in device pixels at Play */
   width: number; height: number;
   /** measured display refresh rate (rAF), Hz */
@@ -49,6 +50,7 @@ export interface AudioOptions extends CommonOptions {
 }
 
 export interface InputOptions extends CommonOptions {
+  onReady?(): void;
   /** the element that is (or will be) full screen: the canvas's parent */
   stage: HTMLElement;
   /** where the game's image is inside the canvas, CSS px (the renderer's aspect-fit) */
@@ -60,6 +62,7 @@ export interface InputOptions extends CommonOptions {
 }
 
 export interface NetOptions extends CommonOptions {
+  connected?(): void;
   /** the name other browsers see on the server's LAN */
   name: string;
   /** a line for the player from the game (a friend joined, left, went into a race) */

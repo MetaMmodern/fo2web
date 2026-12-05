@@ -21,6 +21,8 @@ import type { LocalGpuInspector } from './local-inspector';
 import type { FromPng, ToPng } from './png-worker';
 
 export interface RendererOptions {
+  /** One-shot lifecycle signal; never sends analytics from the renderer. */
+  onFirstFrame?(): void;
   /** MSAA samples for screen scene passes.  Canvas presentation and game render targets remain resolved single-sample textures. */
   sampleCount?: 1 | 2 | 4;
   /** where frame dumps go: a URL prefix that accepts PUT <prefix><name>.png (the dev server's /artifacts/) */
@@ -506,6 +508,11 @@ export async function attachRenderer(proc: GameProcess, canvas: HTMLCanvasElemen
     const rbId = U[fw + F.rbId], rbTex = rbId ? enc.readable(ce, U[fw + F.rbTex]) : null;
     const rbRead = rbTex ? copyOut(ce, rbTex) : null;
     device.queue.submit([ce.finish()]);
+    if (opts.onFirstFrame) {
+      const firstFrame = opts.onFirstFrame;
+      opts.onFirstFrame = undefined;
+      void device.queue.onSubmittedWorkDone().then(() => firstFrame()).catch(() => {});
+    }
     if (capturing && capture && localInspector) {
       capturing = false;
       try {

@@ -96,6 +96,7 @@ pub struct Options {
     pub bind_set: bool,
     pub trust: ProxyTrust,
     pub real_ip: String,
+    pub analytics: Option<crate::app::metrics::Config>,
     /// HSTS: over a certificate browsers check, this server's own or the proxy's
     pub hsts_ok: bool,
 }
@@ -511,6 +512,7 @@ pub fn parse(argv: &[String], env: &dyn Fn(&str) -> Option<String>, repo: &str, 
         hsts_ok: matches!(tls, Tls::Cert | Tls::Proxy),
         trust,
         real_ip,
+        analytics: crate::app::metrics::Config::parse(env("UMAMI_URL"), env("UMAMI_WEBSITE_ID")),
     })
 }
 

@@ -1,5 +1,7 @@
 # FlatOut 2: GitHub Actions, GHCR and Coolify
 
+For optional runtime-only first-party Umami analytics, see [ANALYTICS.md](ANALYTICS.md).
+
 The image contains the Rust server and frontend, **not** the game or WASM.
 GitHub Actions publishes `ghcr.io/<owner>/<repo>-rs:sha-<full-commit>` on
 `master` pushes. It never triggers a Coolify deployment. GHCR package visibility

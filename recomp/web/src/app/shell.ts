@@ -54,6 +54,7 @@ import { RenderCheck, RENDER_CHECK_TIMES, type RenderCheckTimes } from './render
 import { moviesKept, Predownload } from './predownload';
 import { movieCodec } from '../host/movie';
 import { texSplit } from '../gpu/index';
+import { initAnalytics, LoadingAttempt, trackAnalytics } from './analytics';
 
 type Phase = 'boot' | 'ready' | 'error' | 'waiting' | 'starting' | 'playing' | 'exited';
 
@@ -94,6 +95,7 @@ async function devServer(): Promise<boolean> {
 const log = new LogRing(32 << 20);
 let phase: Phase = 'boot';
 let loaded: Loaded | null = null;
+let analyticsAttempt: LoadingAttempt | null = null;
 let displayHz = 60;
 // NFSU2_DISPLAY_HZ ("fps = auto" follows it): Play waits for the measurement,
 // at most 2 s (a hidden tab has no animation frames)
@@ -188,6 +190,10 @@ function setSub(sub: Msg, code?: string) {
 }
 function setCheck(c: Check) {
   checks.set(c.id, c);
+  if (c.state === 'fail' && ['browser', 'isolation', 'gpu'].includes(c.id)) {
+    if (analyticsAttempt) analyticsAttempt.stage = 'browser_checks';
+    analyticsAttempt?.failed(c.id === 'gpu' ? 'renderer_initialization' : 'unsupported_browser');
+  }
   renderProblems();
   evaluate();
 }
@@ -378,11 +384,16 @@ async function askFull(c: PlayerCounts | null): Promise<boolean> {
 
 async function play() {
   if ($<HTMLButtonElement>('#play').disabled || session || starting) return;
+  trackAnalytics('play_clicked', loaded ? { release: loaded.info.rev } : {});
   if (byPlay()) { await reloadFor(newer!, 'Play', false); return; }
   if (gpuGone) { log.add('[app] the last game lost its graphics: reloading the page (Play)'); await reload(); return; }
   if (updated) { updated = false; showNewer(); }
   starting = true; updatePlay();
-  try { await startGame(); } finally { starting = false; updatePlay(); }
+  try { await startGame(); } catch (e) {
+    analyticsAttempt?.failed('unknown');
+    analyticsAttempt = null;
+    throw e;
+  } finally { starting = false; updatePlay(); }
 }
 
 async function startGame() {
@@ -406,6 +417,11 @@ async function startGame() {
   }
   // (the free-roam question says when the server is full: answered, it is not asked again what to do about that)
   const alone = !await askRoam() && await askFull(counts);
+  const attempt = analyticsAttempt ?? new LoadingAttempt('initialization');
+  analyticsAttempt = attempt;
+  attempt.stage = 'initialization';
+  attempt.data = { release: loaded!.info.rev, renderer: 'webgpu',
+    ...(loaded!.transferred >= 0 ? { cached: loaded!.transferred === 0 } : {}) };
   const pre = resolved();
   // inside the click: things that need a user gesture.  The context runs at the
   // mixer's own rate (44.1 kHz), so the worklet does not resample.
@@ -518,8 +534,11 @@ async function startGame() {
       netId: net ? pageId() : undefined, netRemoved,
       artifacts: q.get('artifacts') ?? undefined, dumpScale: q.get('dumpscale') ? +q.get('dumpscale')! : undefined,
       toggleFullscreen, padPage: PAD_PAGE, log: logLine, onFatal: stopFatal,
+      onReady: analyticsReady, onStage: analyticsStage, onLoadingFailure: analyticsFailure, onConnected: analyticsConnected,
     });
   } catch (e) {
+    attempt.failed(e instanceof WebAssembly.CompileError || e instanceof WebAssembly.LinkError ? 'wasm_initialization' : 'unknown');
+    analyticsAttempt = null;
     log.add(`[app] the game could not start: ${e}`);
     void audio?.close().catch(() => {});
     endStage();
@@ -561,6 +580,15 @@ async function startGame() {
 }
 
 function logLine(s: string) { log.add(s); }
+// Module-level callbacks do not retain a launch's large startGame scope.
+function analyticsReady() { analyticsAttempt?.loaded(); }
+function analyticsStage(stage: 'game_assets' | 'wasm_initialization' | 'renderer_initialization') {
+  if (analyticsAttempt) analyticsAttempt.stage = stage;
+}
+function analyticsFailure(category: 'game_assets' | 'wasm_initialization') { analyticsAttempt?.failed(category); }
+function analyticsConnected() {
+  trackAnalytics('multiplayer_connected', { ...(loaded ? { release: loaded.info.rev } : {}), multiplayer: true });
+}
 /** whether the server answered (the start page's /players, or the check at Play): offline mode when not */
 function setReach(ok: boolean) {
   if (offline === !ok) return;
@@ -680,6 +708,8 @@ function endStage() {
 
 function onExit(s: GameSession, code: number) {
   if (session !== s) return;
+  analyticsAttempt?.failed(fatal?.code?.startsWith('GPU-') ? 'renderer_initialization' : 'unknown');
+  analyticsAttempt = null;
   const seconds = (performance.now() - s.started) / 1000;
   log.add(`[app] the game exited with code ${code} after ${seconds.toFixed(1)} s`);
   keeper.end(code, fatal?.code ?? 'exit');
@@ -1087,6 +1117,12 @@ async function loadModule() {
   clearTimeout(moduleTimer);
   if (moduleLoading || loaded) return;
   moduleLoading = true;
+  analyticsAttempt = new LoadingAttempt();
+  const bad = blocking();
+  if (bad && ['browser', 'isolation', 'gpu'].includes(bad.id)) {
+    analyticsAttempt.stage = 'browser_checks';
+    analyticsAttempt.failed(bad.id === 'gpu' ? 'renderer_initialization' : 'unsupported_browser');
+  }
   setCheck(moduleFails ? check('module', N('Game module'), 'pending', N('Loading again (attempt {n}).'), undefined, { n: moduleFails + 1 })
     : check('module', N('Game module'), 'pending', N('Loading.')));
   try {
@@ -1102,6 +1138,8 @@ async function loadModule() {
     afterUpdate();
     void checkNewer();
   } catch (e) {
+    analyticsAttempt?.failed(e instanceof WebAssembly.CompileError ? 'wasm_initialization' : 'wasm_download');
+    analyticsAttempt = null;
     moduleFails++;
     const wait = Math.min(30, 2 ** moduleFails);
     log.add(`[app] the game module did not load (attempt ${moduleFails}): ${e}; next try in ${wait} s`);
@@ -1239,6 +1277,7 @@ function showOverrides(given: string[], dev: boolean) {
 }
 
 export async function boot() {
+  initAnalytics();
   // the address's test settings: asked about only when there are some (a player's page asks nothing)
   const asked = TEST_PARAMS.some(k => addr.has(k));
   const dev = asked && await devServer();

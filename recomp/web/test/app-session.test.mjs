@@ -21,7 +21,7 @@ export async function startProcess() {
 }
 // subsystems whose attach finishes when the test says so
 const later = (name, extra = {}) => (...args) => new Promise((res, rej) => {
-  ctl[name] = { attach: () => res({ detach: () => events.push(name + ' detached'), stats: () => ({}), ...extra }), fail: (e) => rej(e) };
+  ctl[name] = { options: args[2] ?? args[1], attach: () => res({ detach: () => events.push(name + ' detached'), stats: () => ({}), ...extra }), fail: (e) => rej(e) };
 });
 export const attachRenderer = later('renderer', { imageRect: () => ({ x: 0, y: 0, w: 1, h: 1 }) });
 export const attachAudio = later('audio', { state: () => 'running' });
@@ -87,4 +87,25 @@ test('no network without free roam (netName null)', async () => {
   delete ctl.net;
   await session({ netName: null });
   assert.equal(ctl.net, undefined);
+});
+
+test('ready requires actual input attachment and first rendered frame, once per live session', async () => {
+  let ready = 0;
+  const { s } = await session({ onReady: () => ready++ });
+  assert.equal(ready, 0, 'starting WASM is not game_loaded');
+  ctl.renderer.options.onFirstFrame();
+  assert.equal(ready, 0, 'graphics alone cannot accept user interaction');
+  ctl.input.options.onReady();
+  assert.equal(ready, 1);
+  ctl.input.options.onReady(); ctl.renderer.options.onFirstFrame();
+  assert.equal(ready, 1);
+  ctl.exit(0); await s.exited;
+});
+
+test('late first-frame/input callbacks after exit do not report a successful load', async () => {
+  let ready = 0;
+  const { s } = await session({ onReady: () => ready++ });
+  ctl.exit(1); await s.exited;
+  ctl.renderer.options.onFirstFrame(); ctl.input.options.onReady();
+  assert.equal(ready, 0);
 });

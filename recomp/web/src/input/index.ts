@@ -48,6 +48,7 @@ import {
 
 export interface ViewRect { x: number; y: number; w: number; h: number }
 export interface InputOptions {
+  onReady?(): void;
   /** the game image inside the element, CSS px relative to its border box (default: all of it) */
   viewRect?: () => ViewRect;
   hideCursor?: boolean;              // default true
@@ -529,6 +530,7 @@ export function attachInput(proc: GameProcess, element: HTMLElement, opts: Input
         `page ${document.hidden ? 'hidden' : 'visible'}, ${document.hasFocus() ? 'focused' : 'not focused'}`);
     if (quitPending) log(`[input] sending the quit request${quitPending > 1 ? `s (${quitPending})` : ''} made before the game's input was up`);
     for (; quitPending > 0; quitPending--) push(IEV_QUIT, 0, 0, 0, [], 0, IREASON_PAGE);
+    opts.onReady?.();
   });
   return api;
 }

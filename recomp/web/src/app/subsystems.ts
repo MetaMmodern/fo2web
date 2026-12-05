@@ -19,6 +19,7 @@ export type {
 
 export const attachRenderer: AttachRenderer = async (proc, canvas, o) => {
   const r = await gpuAttach(proc, canvas, { log: o.log, artifacts: o.artifacts, dumpScale: o.dumpScale, onLost: o.onLost, onMarks: o.onMarks,
+    onFirstFrame: o.onFirstFrame,
     maxInFlight: o.maxInFlight,
     sampleCount: antialiasingSamples(o.antialiasing),
     watchTex: o.watchTex,
@@ -52,11 +53,12 @@ export const attachAudio: AttachAudio = async (proc, o) => {
 };
 
 export const attachInput: AttachInput = (proc, element, o) =>
-  inputAttach(proc, element, { log: o.log, viewRect: o.viewRect, toggleFullscreen: o.toggleFullscreen, padPage: o.padPage });
+  inputAttach(proc, element, { log: o.log, viewRect: o.viewRect, toggleFullscreen: o.toggleFullscreen, padPage: o.padPage, onReady: o.onReady });
 
 export const attachNet: AttachNet = (proc, o) => {
   const link = netAttach(proc, { name: o.name, id: o.id, log: o.log, onNotice: o.notice, onLobby: o.lobby, onSay: o.say, onBack: o.back,
     onQueue: o.queue, onRemoved: o.removed });
+  void link.online.then(() => { if (link.state === 'online') o.connected?.(); }).catch(() => {});
   const friends = () => link.peers.filter(p => !p.self);
   return {
     detach: () => link.close(),

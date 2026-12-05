@@ -35,6 +35,10 @@ services:
     command: ["--behind-proxy", "--spy-relay"]
     environment:
       FO2_SPY_UDP_TRACE: "0"
+      # Off unless explicitly set on the separate staging resource.
+      UMAMI_URL: ${UMAMI_URL:-}
+      UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+      NFSU2_TRUSTED_PROXIES: ${NFSU2_TRUSTED_PROXIES:-}
       # the staging name Traefik serves; the server answers only for its own names
       NFSU2_HOST: ${STAGING_HOST:?set STAGING_HOST in .env (staging.example.com)}
       # reachable from the host's address so Traefik (host.docker.internal) can reach it

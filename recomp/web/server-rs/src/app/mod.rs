@@ -17,6 +17,7 @@ mod files;
 mod kept;
 mod lan;
 mod manifest;
+pub(crate) mod metrics;
 mod pool;
 #[cfg(test)]
 mod route_tests;
@@ -209,6 +210,7 @@ pub struct App {
     pub conns: Arc<Budget>,
     pub lan_conns: Arc<Budget>,
     pub lan_opens: Rate,
+    metrics: Option<metrics::Metrics>,
     pub compressors: Arc<Budget>,
     manifest: Arc<manifest::ManifestCell>,
     wasm: wasm::WasmCell,
@@ -325,6 +327,7 @@ impl App {
             )),
             manifest,
             wasm: wasm::WasmCell::default(),
+            metrics: o.analytics.clone().and_then(metrics::Metrics::new),
             real_roots,
             pool: Arc::new(pool::CpuPool::new(pool_threads, "nfsu2-blocks")),
             kept,
@@ -527,6 +530,9 @@ impl App {
         // keyphrase saves: their own methods and bodies (vault.rs)
         if p == "/vault" {
             return self.vault(q, s, &u).await;
+        }
+        if matches!(p.as_str(), "/metrics.js" | "/metrics/api/send" | "/metrics/config.json") {
+            return self.metrics(q, s, &p).await;
         }
         if q.method != "GET" && q.method != "HEAD" {
             return self

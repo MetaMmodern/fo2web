@@ -60,6 +60,12 @@ export interface SessionOptions {
   /** a subsystem the game cannot do without (the renderer) failed to attach, or stopped working;
    *  what: English (the log; the page translates it); code: its fixed name, the same in every language */
   onFatal(what: string, code?: string): void;
+  /** Actual runtime graphics and input attached, with the first game frame completed on the GPU. */
+  onReady?(): void;
+  /** First successful switch handshake, not menu entry or a connection attempt. */
+  onConnected?(): void;
+  onStage?(stage: 'game_assets' | 'wasm_initialization' | 'renderer_initialization'): void;
+  onLoadingFailure?(category: 'game_assets' | 'wasm_initialization'): void;
 }
 
 export class GameSession {
@@ -105,10 +111,16 @@ export class GameSession {
       onDataProgress: o.onDataProgress,
       onDataDone: o.onDataDone,
       onDataTotal: o.onDataTotal,
+      onInitStage: o.onStage,
+      onInitFailure: o.onLoadingFailure,
     });
     s.exited = s.proc.exited.then(code => { s.exitCode = code; s.detach(); return code; });
     void s.proc.registered(HostKind.Status).then(r => { if (!s.detached) s.status = new StatusReader(s.proc.memory, r.ptr); });
     const common = { env: o.env, log: o.log };
+    let picture = false, input = false, ready = false;
+    const checkReady = () => {
+      if (!ready && picture && input && !s.detached) { ready = true; o.onReady?.(); }
+    };
     // An attach may finish after the game ended (a crash at boot, Stop while the
     // renderer still waits for its registration): such a module is detached at once.
     const attach = async <T extends Subsystem>(name: string, f: () => T | Promise<T>): Promise<T | null> => {
@@ -123,6 +135,7 @@ export class GameSession {
       }
     };
     // not awaited one by one: a subsystem waiting for its registration must not hold up the others
+    o.onStage?.('renderer_initialization');
     void attach('renderer', () => attachRenderer(s.proc, o.canvas, {
       ...common, width: o.canvas.width, height: o.canvas.height, displayHz: o.displayHz, artifacts: o.artifacts, dumpScale: o.dumpScale,
       // FlatOut's launcher calls this Triple Buffering.  WebGPU cannot select a
@@ -136,6 +149,7 @@ export class GameSession {
       // a frozen picture otherwise: the game stops and the page says why
       onLost: () => { if (!s.detached) o.onFatal(N('the graphics stopped working'), 'GPU-LOST'); },
       onMarks: o.marks,
+      onFirstFrame: () => { picture = true; checkReady(); },
     })).then(r => {
       s.renderer = r;
       // without a picture there is no game to play: say so instead of a black screen
@@ -148,10 +162,12 @@ export class GameSession {
     });
     void attach('input', () => attachInput(s.proc, o.canvas, {
       ...common, stage: o.stage, toggleFullscreen: o.toggleFullscreen, padPage: o.padPage, viewRect: () => s.viewRect(),
+      onReady: () => { input = true; checkReady(); },
     })).then(i => { s.input = i; });
     if (o.netName !== null)
       void attach('network', () => attachNet(s.proc, {
         ...common, name: o.netName!, id: o.netId, notice: o.notice, lobby: o.lobby, say: o.say, back: o.netBack, queue: o.netQueue, removed: o.netRemoved,
+        connected: o.onConnected,
       })).then(n => { s.net = n; });
     return s;
   }

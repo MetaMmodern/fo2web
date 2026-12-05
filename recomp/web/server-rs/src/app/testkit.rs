@@ -54,15 +54,25 @@ impl Kit {
 
     /// `start`, with the engine's limits given (max_connections: the port's count)
     pub async fn start_with(args: &[&str], limits: Limits, files: impl FnOnce(&std::path::Path)) -> Kit {
-        Kit::start_full(args, limits, 0, files).await
+        Kit::start_full(args, limits, 0, None, files).await
     }
 
     /// `start`, with threads that keep the game data's blocks at brotli's best (kept.rs; none in the others)
     pub async fn start_keeping(threads: usize, files: impl FnOnce(&std::path::Path)) -> Kit {
-        Kit::start_full(&[], Limits::default(), threads, files).await
+        Kit::start_full(&[], Limits::default(), threads, None, files).await
     }
 
-    async fn start_full(args: &[&str], limits: Limits, compress_threads: usize, files: impl FnOnce(&std::path::Path)) -> Kit {
+    pub async fn start_metrics(config: super::metrics::Config) -> Kit {
+        Kit::start_full(&[], Limits::default(), 0, Some(config), |_| {}).await
+    }
+
+    async fn start_full(
+        args: &[&str],
+        limits: Limits,
+        compress_threads: usize,
+        analytics: Option<super::metrics::Config>,
+        files: impl FnOnce(&std::path::Path),
+    ) -> Kit {
         let dir = tempfile::tempdir().expect("a temporary folder");
         let root = std::fs::canonicalize(dir.path()).expect("its real path");
         let p = |r: &str| root.join(r);
@@ -77,7 +87,8 @@ impl Kit {
         let mut argv: Vec<String> =
             ["--data", &s("game"), "--state", &s("state"), "--online", "off", "--roam-hub", "off"].iter().map(|a| a.to_string()).collect();
         argv.extend(args.iter().map(|a| a.to_string()));
-        let o = parse(&argv, &|_| None, &s("repo"), &s(""), &RealFs).expect("the options");
+        let mut o = parse(&argv, &|_| None, &s("repo"), &s(""), &RealFs).expect("the options");
+        o.analytics = analytics;
         let real_state = std::fs::canonicalize(&o.state).expect("the state folder").to_string_lossy().into_owned();
         let key = etag::load_key(&o.state).expect("the ETag key");
         let lan = LanSwitch::new(LanOptions { max_peers: o.max_peers, ..LanOptions::default() }, "", None, None, None, None);
@@ -125,7 +136,11 @@ impl Kit {
         all.extend_from_slice(body);
         s.write_all(&all).await.expect("write");
         let mut b = Vec::new();
-        tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut b)).await.expect("an answer in time").expect("read");
+        let read = tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut b)).await.expect("an answer in time");
+        // Early body refusals close with unread bytes; the kernel may reset after delivering the complete answer.
+        if let Err(e) = read {
+            assert!(e.kind() == std::io::ErrorKind::ConnectionReset && !b.is_empty(), "read: {e}");
+        }
         Answer::parse(&b)
     }
 
