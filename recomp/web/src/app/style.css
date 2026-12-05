@@ -1415,9 +1415,6 @@ body[data-phase="ready"] .launch-status .status-sub { display: none; }
   align-items: center;
   justify-content: center;
   gap: 0 8px;
-  margin-top: 14px;
-  padding-top: 8px;
-  border-top: 1px solid #45413a;
   color: #baa989;
   font-size: 13px;
   line-height: 1.5;
@@ -1427,7 +1424,6 @@ body[data-phase="ready"] .launch-status .status-sub { display: none; }
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 44px;
   padding: 0 8px;
   color: #baa989;
   text-decoration: none;
