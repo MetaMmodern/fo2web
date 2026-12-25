@@ -411,6 +411,9 @@ html:has(> body > .stage:not([hidden])) { overflow: hidden; }
 }
 .stage-menu svg { display: block; width: calc(24px * var(--ts)); height: calc(24px * var(--ts)); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .stage-menu:active { background: rgba(0, 0, 0, 0.72); color: var(--lime); }
+/* Last input was keyboard/gamepad: hide every touch-only game overlay, not
+ * just the menu/race controls. A touch on the stage restores them together. */
+.stage[data-touch-away] :is(.touch, .stage-menu) { display: none; }
 /* On-demand game files: only visible while an uncached block is arriving. */
 .data-loading {
   position: absolute; z-index: 2; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right));

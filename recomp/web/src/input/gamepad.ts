@@ -186,6 +186,7 @@ export class PadPoller {
   private pressedBefore = 0;
   // the sticks and triggers where they last counted as the player's use (a drifting stick does not)
   private usedAxes = [0, 0, 0, 0, 0, 0];
+  private usedPad: { index: number; id: string } | null = null;
   // rumble: the last mailbox update seen and when, what is playing
   private rumbleSeq = 0;
   private rumbleSeen = 0;
@@ -212,6 +213,10 @@ export class PadPoller {
   private polled = false;
   /** performance.now() of a real controller's last button press (0: none yet) */
   lastPress = 0;
+  /** performance.now() of a real button press or deliberate axis movement.
+   * Connection, disconnection, returning to rest, and touch synthesis do not
+   * count: a held controller must not reclaim the overlays after a touch. */
+  lastUse = 0;
   // views of the game's memory: dropped by dispose(), so nothing keeps an ended
   // process's (1 GB+) shared memory reachable or writes into its mailbox
   private h: Int32Array | null;
@@ -280,7 +285,20 @@ export class PadPoller {
     const pressed = s.buttons & ~this.pressedBefore;
     this.pressedBefore = s.buttons;
     if (pressed) { this.onPress(); this.lastPress = performance.now(); }
-    if (pressed || s.axes.some((v, i) => Math.abs(v - this.usedAxes[i]) > 0.25)) { this.usedAxes = s.axes; this.onUse?.(); }
+    const samePad = !!g && this.usedPad?.index === g.index && this.usedPad.id === g.id;
+    const moved = samePad && s.axes.some((v, i) => Math.abs(v) > 0.25 && Math.abs(v - this.usedAxes[i]) > 0.25);
+    if (!samePad) {
+      this.usedPad = g ? { index: g.index, id: g.id } : null;
+      this.usedAxes = [...s.axes];
+    }
+    if (pressed || moved) {
+      this.usedAxes = [...s.axes];
+      this.lastUse = performance.now();
+      this.onUse?.();
+    }
+    // Keep rest as the baseline, without counting a release as fresh use.
+    // Otherwise a second push to the same position would go unnoticed.
+    s.axes.forEach((v, i) => { if (Math.abs(v) <= 0.25) this.usedAxes[i] = 0; });
     const both = this.touch ? withTouch(s, this.touch) : s;
     if (this.touch && !g) this.buzz();
     const out = this.page ? this.forPage(both, pressed) : both;

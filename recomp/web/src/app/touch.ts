@@ -364,6 +364,7 @@ export class TouchControls {
     this.levelK = this.tilt = 0;
     if (this.sentRoll) { this.sentRoll = 0; this.session?.input?.viewRoll?.(0); }
     this.session = null;
+    this.stage.removeAttribute('data-touch-away');
     this.drive = this.frames = 0;
   }
 
@@ -376,7 +377,7 @@ export class TouchControls {
       const st = s.status?.read();                // null while the game writes it: the last state stands
       if (st) { this.drive = st.get('drive') ?? 0; this.frames = st.get('frames') ?? 0; }
     }
-    if (!this.away && (s.input?.padPressed?.() ?? 0) > this.touchedAt) this.away = true;
+    if (!this.away && (s.input?.padUsed?.() ?? s.input?.padPressed?.() ?? 0) > this.touchedAt) this.away = true;
     if (s.input && s.input !== this.menuTo) { this.menuTo = s.input; this.applyMenuSize(true); }
     this.update();
     this.level(now);
@@ -397,6 +398,9 @@ export class TouchControls {
 
   private update() {
     const on = !!this.session && this.seen && !this.away;
+    // One input-method decision covers the entire stage, including the page
+    // menu button outside this.root. Keep data-touch (device/layout) intact.
+    this.stage.toggleAttribute('data-touch-away', !!this.session && this.away);
     const mode: Mode = !on ? '' : (this.drive & 3) > 0 ? 'drive' : this.frames > 0 ? 'menu' : '';
     this.root.toggleAttribute('data-roam', (this.drive & 3) === 2);
     this.root.toggleAttribute('data-gears', (this.drive & 4) !== 0);
@@ -406,7 +410,6 @@ export class TouchControls {
   /** the driving controls, the menu's or none: every control let go on a change, the stick and tilt at rest */
   private setMode(mode: Mode) {
     if (mode === this.mode) return;
-    const drove = this.mode === 'drive';
     for (const c of this.ctls.values()) { c.fingers.clear(); this.up(c, true); }
     this.byFinger.clear();
     this.stickUp();
@@ -416,15 +419,15 @@ export class TouchControls {
     this.root.dataset.mode = mode;
     this.root.hidden = !mode;
     if (mode === 'drive' && this.steering === 'tilt') this.tiltOn();
-    if (drove || mode === 'drive') this.sendPad();
+    this.sendPad();
   }
 
   private sendPad() {
-    this.session?.input?.touchPad?.({
+    this.session?.input?.touchPad?.(this.mode === 'drive' ? {
       buttons: this.padButtons,
       lx: this.steering === 'buttons' ? 0 : this.lx,
       analog: this.mode === 'drive' && this.steering !== 'buttons' && !this.away,
-    });
+    } : null);
   }
 
   // ---- fingers on the controls --------------------------------------------------------------

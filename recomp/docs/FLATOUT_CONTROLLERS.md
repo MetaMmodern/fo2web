@@ -211,10 +211,31 @@ physical force feedback are user-confirmed on the tested setup. Still
 unverified: selection persistence, detailed analog/force-feedback parity, and
 all iPad behavior. Controller-button menu prompts are not implemented.
 
-## Next touch-device follow-up (not implemented)
+## Touch-device overlay switching
 
-Use one last-active-input state for every touch overlay, in menus and races.
-Meaningful gamepad input hides the overlays; touch on the game surface restores
-them. A connected but idle controller or analog stick drift must not hide touch
-controls. Keep this visibility change separate from the working native racing
-device selection and bindings.
+The frontend uses one last-active-input decision for menu/race touch controls
+and the page's touch-menu button. `PadPoller.lastUse` records physical button
+presses and stick/trigger movement greater than 0.25 outside the neutral region.
+Connecting a controller establishes its axis baseline, not activity. Returning
+to neutral does not count as fresh use; synthetic touch-pad state is excluded.
+An unchanged held input cannot steal visibility back after a touch.
+
+Touch on the game surface restores controls immediately, without changing the
+device's touch layout or the game's saved racing-device selection. Hiding the
+controls releases their keys, buttons and steering, and removes their synthetic
+pad contribution. The hidden state survives transitions between menus and races.
+
+Standalone tests use the real poller and touch-controls code with synthetic
+gamepads and a minimal DOM, not a game session:
+
+```sh
+cd recomp/web
+node --test test/touch-gamepad.test.mjs test/hidpad.test.mjs test/wheel.test.mjs test/page-lifecycle.test.mjs
+npm run check
+npm run build
+```
+
+These cover menu/race transitions, immediate touch restoration, idle connection,
+small drift, trigger-only activity, held input, disconnects, input release on
+handover, and preservation of real driving-axis values. iPad/browser runtime
+verification remains pending.

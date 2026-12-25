@@ -129,6 +129,8 @@ export interface InputSubsystem extends Subsystem {
   menuScale?(s: number): void;
   /** performance.now() of a real controller's last button press (0: none) */
   padPressed?(): number;
+  /** performance.now() of a real controller button press or meaningful axis movement (0: none) */
+  padUsed?(): number;
   /** the game's text entry while it is up (a new profile's name, the LAN name), else null */
   textEntry?(): TextEntry | null;
   /** characters typed with no key (a phone's keyboard, textentry.ts), cp1252: WM_CHAR each, 8 deletes, 13 accepts */

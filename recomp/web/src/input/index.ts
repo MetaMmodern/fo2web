@@ -109,6 +109,8 @@ export interface InputHandle {
   menuScale(s: number): void;
   /** performance.now() of a real controller's last button press (0: none) */
   padPressed(): number;
+  /** performance.now() of a real button press or meaningful stick/trigger movement (0: none) */
+  padUsed(): number;
   /** the game's text entry while it is up, else null */
   textEntry(): TextEntry | null;
   /** characters typed with no key (a phone's keyboard), cp1252: WM_CHAR each, 8 deletes, 13 accepts */
@@ -436,6 +438,7 @@ export function attachInput(proc: GameProcess, element: HTMLElement, opts: Input
     viewRoll(rad) { if (h && !detached) { f32[0] = rad; Atomics.store(h, IM_VIEW_ROLL, f32Bits[0]); } },
     menuScale(s) { menu = s; putMenu(); },
     padPressed() { return pads?.lastPress ?? 0; },
+    padUsed() { return pads?.lastUse ?? 0; },
     textEntry() {
       if (!h || !u8) return null;
       for (let tries = 0; tries < 4; tries++) {
