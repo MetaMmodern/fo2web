@@ -88,6 +88,19 @@
 #include <math.h>
 #include <time.h>
 
+/* FlatOut's sub_005612c0 enumerates once, before the browser may expose a
+ * Bluetooth pad. Unlike NFSU2 it has no 0x8364e8 rescan switch. Keep one
+ * virtual DirectInput device for the lifetime of the game; the page can
+ * connect/disconnect its physical driver without changing that device.
+ * FO2_PAD_TRACE=1 gives bounded setup/state/effect diagnostics. */
+#ifdef FLATOUT2
+static int fo2_pad_trace(void){
+    static int on = -1;
+    if (on < 0) on = gamepad_env_flag("FO2_PAD_TRACE", 0);
+    return on;
+}
+#endif
+
 uint32_t call_guest(CPU *c, uint32_t fn, int nargs, const uint32_t *args);
 uint32_t com_scratch(uint32_t n);
 
@@ -291,11 +304,23 @@ static Dev *dev_of(uint32_t obj, int create){
     for (int a = 0; a < NAXES; a++){ d->mn[a] = 0; d->mx[a] = 65535; d->sat[a] = 10000; }
     return d;
 }
+/* FlatOut keys native profiles by guidProduct, not our stable guidInstance.
+ * Identify its controller through the actual DirectInput object it owns. */
+int dipad_owns_device(uint32_t obj){
+    Dev *d = obj ? dev_of(obj, 0) : 0;
+    return d && !d->gone;
+}
 /* CreateDevice with one of our guidInstances (guid: the pad's or the wheel's) */
 void dipad_created(uint32_t obj, uint32_t guid){
     Dev *d = dev_of(obj, 1);
     d->wheel = dipad_guid(guid) == 2;
     PadState s; gamepad_read(&s);
+#ifdef FLATOUT2
+    static int trace_created = 0;
+    if (fo2_pad_trace() && trace_created++ < 8)
+        fprintf(stderr, "[fo2-pad] created device 0x%08x (%s)\n", obj,
+                s.connected ? s.name : "waiting for browser controller");
+#endif
     if (pad_log()) fprintf(stderr, "[pad] CreateDevice -> 0x%08x, the %s (%s)\n", obj, d->wheel ? "wheel" : "pad",
                            s.connected ? s.name : "no controller yet");
 }
@@ -325,6 +350,7 @@ int dipad_enum(CPU *c, uint32_t devtype, uint32_t cb, uint32_t ref, uint32_t fla
      * there is no game pad, as in the original game.  A device that nothing
      * drives would leave a keyboard player stuck on the Joypad page's
      * "Press a button" prompt, which only a pad button ends. */
+#ifndef FLATOUT2
     static int seen = 0;
     if (mode == MODE_HOTPLUG || !seen){
         if (mem_is_committed(0x8364e8u)) MR32(0x8364e8u) = mode == MODE_HOTPLUG || !s.connected;
@@ -332,10 +358,17 @@ int dipad_enum(CPU *c, uint32_t devtype, uint32_t cb, uint32_t ref, uint32_t fla
     }
     else if (mem_is_committed(0x8364e8u)) MR32(0x8364e8u) = 0;   /* the rescan after a change of kind: done */
     seen = 1;
+#endif
     g_kind = wheel;
     static uint32_t ddi = 0;
     if (!ddi) ddi = com_scratch(0x260);
     write_devinst(ddi, 0x244u, &s, wheel);
+#ifdef FLATOUT2
+    static int trace_enum = 0;
+    if (fo2_pad_trace() && trace_enum++ < 8)
+        fprintf(stderr, "[fo2-pad] enumerate type=0x%x flags=0x%x callback=0x%08x connected=%d\n",
+                devtype, flags, cb, s.connected);
+#endif
     static int nlog = 0;
     if (pad_log() && nlog < 8){ nlog++;
         fprintf(stderr, "[pad] EnumDevices(type 0x%x) -> \"%s\"\n", devtype, (char *)(g_mem + ddi + 0x12c)); }
@@ -381,6 +414,11 @@ static uint32_t stick_pov(Dev *d, float x, float y){
 /* The game's input channel that reads this device (0x874c40 + n*0x370, six
  * of them: +0x230 the device's slot in [0x86ffb4], +0x234 its type), or 0. */
 static uint32_t dev_channel(const Dev *d){
+#ifdef FLATOUT2
+    /* These channel addresses and layouts belong to SPEED2.EXE, not FlatOut. */
+    (void)d;
+    return 0;
+#else
     for (uint32_t s = 0; s < 2u; s++){
         if (!d->obj || MR32(0x86ffb4u + 4u * s) != d->obj) continue;
         for (uint32_t ch = 0x874c40u; ch < 0x876310u; ch += 0x370u){
@@ -389,6 +427,7 @@ static uint32_t dev_channel(const Dev *d){
         }
     }
     return 0;
+#endif
 }
 /* whether the channel reads the axis at state offset ofs as the steering or
  * a pedal (0x5c1fba: +0x364..+0x367 switch the axes +0x344..+0x350 on, and
@@ -404,7 +443,15 @@ static void fill_state(uint8_t *buf, uint32_t size, Dev *d, const PadState *s){
     for (int a = 0; a < NAXES; a++){
         int src = k_axis_src[a];
         float t = s->axis[src];
-        if (src >= PAD_AXIS_LT) t = t * 2.f - 1.f;          /* triggers rest at the minimum */
+        if (src >= PAD_AXIS_LT){
+#ifdef FLATOUT2
+            /* sub_0055e190's separate pedal bindings run +10000 -> -10000.
+             * Match joystick-Y pedal polarity, not NFS's min-at-rest axes. */
+            t = 1.f - t * 2.f;
+#else
+            t = t * 2.f - 1.f;                           /* triggers rest at the minimum */
+#endif
+        }
         int32_t v = scale_axis(t, d, a);
         memcpy(st + k_axis_ofs[a], &v, 4);
     }
@@ -465,6 +512,11 @@ static void fe_key(int *down, int pressed, int released, int fe, uint32_t vk, ui
     }
 }
 static void fe_keys(Dev *d, uint32_t buttons){
+#ifdef FLATOUT2
+    /* FlatOut consumes its own controller input; do not read NFS's game-flow
+     * global or manufacture NFS menu keystrokes. */
+    (void)d; (void)buttons;
+#else
     static int on = -1;
     if (on < 0) on = gamepad_env_flag("NFSU2_PAD_FE_KEYS", 1);
     uint32_t press = buttons & ~d->fe_prev, rel = d->fe_prev & ~buttons;
@@ -474,6 +526,7 @@ static void fe_keys(Dev *d, uint32_t buttons){
     fe_key(&d->fe_down[0], !!(press & 1u << PAD_A), !!(rel & 1u << PAD_A), fe, 0x0D, 0x1C, 0x0D);
     fe_key(&d->fe_down[1], !!(press & 1u << PAD_B), !!(rel & 1u << PAD_B), fe, 0x1B, 0x01, 0x1B);
     fe_key(&d->fe_down[2], !!(press & 1u << PAD_BACK), !!(rel & 1u << PAD_BACK), fe, 'Q', 0x10, 'q');
+#endif
 }
 
 /* ---- the default layout ------------------------------------------------------------
@@ -498,6 +551,7 @@ static void fe_keys(Dev *d, uint32_t buttons){
  * The game's generic defaults (0x5c11a0, no profile) do not fit this pad:
  * no pause or reset, and the combined pedal axis would be Rz, our right
  * trigger, which rests at -10000 and so reads as full throttle. */
+#ifndef FLATOUT2
 static const uint32_t g_prof_game[32] = {
     0x07, 0x09, 0x08, 0x0a, 0x06, 0x05, 0x0e, 0x0c, 0x16, 0x13, 0x02, 0x01, 0, 0, 0, 0,
     0x12, 0x0f, 0x10, 0x11,   0, 0, 0, 0,   0, 0, 0, 0,   0, 0, 0, 0 };
@@ -571,6 +625,7 @@ void sub_005b8460_orig(CPU *c);
 void sub_005b8460(CPU *c){ bind_takes_axis(c->ecx); sub_005b8460_orig(c); }
 void sub_005c1720_orig(CPU *c);
 void sub_005c1720(CPU *c){ bind_takes_axis(c->ecx); sub_005c1720_orig(c); }
+#endif
 
 /* ---- IDirectInputDevice8 methods for the pad --------------------------------------- */
 static void write_objinst(uint32_t p, uint32_t size, int i, int fam, int wheel){
@@ -602,8 +657,12 @@ static void write_objinst(uint32_t p, uint32_t size, int i, int fam, int wheel){
  * left. */
 const char *autotest_screen(void);              /* autotest.c */
 static int on_controls_page(void){
+#ifdef FLATOUT2
+    return 0;
+#else
     const char *sc = autotest_screen();
     return sc && !strcasecmp(sc, "UI_Options_PC_Controller.fng");
+#endif
 }
 
 /* ---- force feedback ---------------------------------------------------------------
@@ -635,6 +694,12 @@ static int ff_log(void){ static int v = -1; if (v < 0){ const char *e = getenv("
 /* force feedback is reported when the platform can rumble the controller
  * (NFSU2_FF=0: never); decided once, when the game first asks */
 int dipad_ff_on(void){
+#ifdef FLATOUT2
+    /* This virtual device implements effects even before a physical pad is
+     * exposed. FlatOut enumerates effects only at startup, too. The page
+     * delivers them only when its current controller supports rumble. */
+    return gamepad_env_flag("NFSU2_FF", 1);
+#else
     static int v = -1;
     if (v < 0){
         if (!gamepad_env_flag("NFSU2_FF", 1)) v = 0;
@@ -643,6 +708,7 @@ int dipad_ff_on(void){
         if (pad_log() || ff_log()) fprintf(stderr, "[pad] force feedback %s\n", v ? "on: effects play as rumble" : "off (NFSU2_FF=0)");
     }
     return v;
+#endif
 }
 static double ff_now(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static const char *ff_name(int k){
@@ -728,6 +794,7 @@ static struct { float v[3], t; } g_jh[JOLT_HIST];   /* velocity at world time t 
 static int g_jhn;
 static float g_jolt_age, g_jolt_logt;   /* world seconds since this car appeared; since the last speed line */
 static void ff_jolt(void){
+#ifndef FLATOUT2
     uint32_t pl = mem_is_committed(0x8900acu + 3u) ? MR32(0x8900acu) : 0u;
     uint32_t car = pl && mem_is_committed(pl + 7u) ? MR32(pl + 4u) : 0u;
     float dt = MRF32(0x865154u);
@@ -762,6 +829,7 @@ static void ff_jolt(void){
     g_jolt *= expf(-dt / 0.12f);
     if (g_jolt < 0.01f) g_jolt = 0.f;
     g_jolt_car = car;
+#endif
 }
 
 /* Every frame (GetDeviceState): the running effects as two motor levels.
@@ -806,6 +874,15 @@ static void ff_mix(void){
     if (g_ff_actoff){ strong = 0; weak = 0; }
     float s = strong > 1 ? 1.f : (float)strong, w = weak > 1 ? 1.f : (float)weak;
     gamepad_rumble(s, w);
+#ifdef FLATOUT2
+    static int trace_motors = 0;
+    if (fo2_pad_trace() && trace_motors < 16 && (s > 0.f || w > 0.f) &&
+        (fabsf(s - g_ff_last[0]) > 0.05f || fabsf(w - g_ff_last[1]) > 0.05f)){
+        trace_motors++;
+        fprintf(stderr, "[fo2-pad] native effect motors strong=%.2f weak=%.2f\n", (double)s, (double)w);
+        g_ff_last[0] = s; g_ff_last[1] = w;
+    }
+#endif
     if (ff_log() && (fabsf(s - g_ff_last[0]) > 0.05f || fabsf(w - g_ff_last[1]) > 0.05f || ((s == 0.f) != (g_ff_last[0] == 0.f)) || ((w == 0.f) != (g_ff_last[1] == 0.f)))){
         fprintf(stderr, "[ff] motors strong %.2f weak %.2f\n", (double)s, (double)w);
         g_ff_last[0] = s; g_ff_last[1] = w;
@@ -911,6 +988,11 @@ static int64_t ff_dev_call(CPU *c, const char *nm, const uint32_t *a){
 /* IDirectInputEffect (com.c dispatches here; IUnknown is com.c's) */
 uint32_t dipad_effect_call(CPU *c, uint32_t self, const char *nm, int nargs, const uint32_t *a){
     (void)c; (void)nargs;
+#ifdef FLATOUT2
+    static int trace_effect = 0;
+    if (fo2_pad_trace() && trace_effect++ < 24)
+        fprintf(stderr, "[fo2-pad] effect 0x%08x %s\n", self, nm);
+#endif
     Eff *e = eff_of(self);
     if (!e) return DIERR_INVALIDPARAM;
     /* SetParameters, Start and Download put an unloaded effect back on the device */
@@ -958,6 +1040,9 @@ void dipad_effect_free(uint32_t obj){
     memset(e, 0, sizeof *e);
 }
 
+#ifdef FLATOUT2
+static uint32_t fo2_build_action_map(const Dev *d, uint32_t fmt);
+#endif
 uint32_t dipad_call(CPU *c, uint32_t self, const char *nm, int nargs, const uint32_t *a){
     Dev *d = dev_of(self, 1);
     PadState s; gamepad_read(&s);
@@ -965,6 +1050,16 @@ uint32_t dipad_call(CPU *c, uint32_t self, const char *nm, int nargs, const uint
      * pad, or back): this device makes way for one of that kind */
     int other = s.connected && !!s.wheel != d->wheel;
     int lost = ((pad_mode() == MODE_HOTPLUG && !s.connected) || other) && !on_controls_page();
+#ifdef FLATOUT2
+    /* FlatOut retains its startup devices; never send it through NFS's
+     * unplug/rescan path, including when the physical controller changes. */
+    lost = 0;
+    static int trace_setup = 0, trace_state = 0;
+    if (fo2_pad_trace() && strcmp(nm, "Poll") && strcmp(nm, "GetDeviceState") &&
+        strcmp(nm, "Acquire") && trace_setup++ < 40)
+        fprintf(stderr, "[fo2-pad] device 0x%08x %s a1=0x%x a2=0x%x\n", self, nm,
+                nargs > 1 ? a[1] : 0, nargs > 2 ? a[2] : 0);
+#endif
     (void)nargs;
     if (!strcmp(nm, "GetDeviceState")){
         uint32_t cb = a[1], p = a[2];
@@ -975,7 +1070,9 @@ uint32_t dipad_call(CPU *c, uint32_t self, const char *nm, int nargs, const uint
          * about 0.3 s, which then finds the device of the new kind. */
         if (lost && d->rest >= 2){
             if (other && !d->gone){
+#ifndef FLATOUT2
                 if (mem_is_committed(0x8364e8u)) MR32(0x8364e8u) = 1;
+#endif
                 fprintf(stderr, "[pad] %s drives the pad: the game's %s device makes way for a %s\n",
                         s.name, d->wheel ? "wheel" : "pad", s.wheel ? "wheel" : "pad");
             }
@@ -988,6 +1085,15 @@ uint32_t dipad_call(CPU *c, uint32_t self, const char *nm, int nargs, const uint
         PadState at = s;
         if (lost) memset(&at, 0, sizeof at);
         fill_state(g_mem + p, cb, d, &at);
+#ifdef FLATOUT2
+        if (fo2_pad_trace() && trace_state < 32 && (!trace_state || s.buttons != d->last_btn)){
+            trace_state++;
+            fprintf(stderr, "[fo2-pad] state connected=%d buttons=0x%04x LX=%+.2f LT=%.2f RT=%.2f size=%u\n",
+                    s.connected, s.buttons, (double)s.axis[PAD_AXIS_LX],
+                    (double)s.axis[PAD_AXIS_LT], (double)s.axis[PAD_AXIS_RT], cb);
+            d->last_btn = s.buttons;
+        }
+#endif
         ff_mix();
         fe_keys(d, at.buttons);
         if (pad_log() && s.buttons != d->last_btn){
@@ -1109,10 +1215,61 @@ uint32_t dipad_call(CPU *c, uint32_t self, const char *nm, int nargs, const uint
      * otherwise answered like a device without force feedback */
     { int64_t r = ff_dev_call(c, nm, a); if (r >= 0) return (uint32_t)r; }
     if (!strcmp(nm, "Escape")) return DI_OK;
+#ifdef FLATOUT2
+    if (!strcmp(nm, "BuildActionMap")) return fo2_build_action_map(d, a[1]);
+#endif
     if (!strcmp(nm, "BuildActionMap") || !strcmp(nm, "SetActionMap") ||
         !strcmp(nm, "GetImageInfo") || !strcmp(nm, "RunControlPanel")) return DIERR_UNSUPPORTED;
     return DI_OK;
 }
+
+#ifdef FLATOUT2
+/* FlatOut's default controller setup (sub_0055e190) asks DirectInput to
+ * resolve these 13 driving semantics, then uses GetObjectInfo(BYID) to build
+ * its own action records. Without BuildActionMap it retains the keyboard
+ * defaults copied by sub_00553430 and saves those as the controller profile.
+ *
+ * This is the virtual device's hardware-default map, not a patch to the
+ * game's saved bindings. The combined pedal semantic is deliberately
+ * unmapped: separate LT/RT axes permit simultaneous gas and brake. */
+static uint32_t fo2_build_action_map(const Dev *d, uint32_t fmt){
+    static const uint32_t semantics[13] = {
+        0x01008a01u, 0x01014a04u, 0x01039202u, 0x01041203u,
+        0x01004c04u, 0x01004408u, 0x01001c03u, 0x01000c01u,
+        0x01000c02u, 0xff004400u, 0xff004401u, 0x010044fcu, 0xff004402u,
+    };
+    /* Object indexes: axes 0..5, hats 6..7, buttons 8..19.
+     * X handbrake, A nitro/eject, Y view, RB/LB gears, B look back,
+     * View reset, Menu pause, right-stick click player list. */
+    static const int objects[13] = {0, -1, 5, 2, 10, 8, 11, 13, 12, 9, 14, 15, 17};
+    if (!fmt || fmt > UINT32_MAX - 0x147u ||
+        !mem_is_committed(fmt) || !mem_is_committed(fmt + 0x147u))
+        return DIERR_INVALIDPARAM;
+    if (MR32(fmt) != 0x148u || MR32(fmt + 4) != 40u || MR32(fmt + 12) != 13u)
+        return DIERR_UNSUPPORTED;
+    uint32_t actions = MR32(fmt + 16);
+    if (!actions || actions > UINT32_MAX - 13u * 40u ||
+        !mem_is_committed(actions) || !mem_is_committed(actions + 13u * 40u - 1u))
+        return DIERR_INVALIDPARAM;
+    /* Validate the complete application map before changing any record.
+     * Unknown formats/maps must not get a fabricated "success". */
+    for (unsigned i = 0; i < 13; i++)
+        if (MR32(actions + i * 40u + 4u) != semantics[i]) return DIERR_UNSUPPORTED;
+    for (unsigned i = 0; i < 13; i++){
+        uint32_t a = actions + i * 40u;
+        int obj = objects[i];
+        memset(g_mem + a + 16u, 0, 24u);                 /* GUID, object id, how */
+        if (obj < 0) continue;                           /* DIAH_UNMAPPED */
+        put_instance_guid(a + 16u, d->wheel);
+        MR32(a + 32u) = obj_type(obj);
+        MR32(a + 36u) = 0x20u;                          /* DIAH_DEFAULT */
+    }
+    static int trace_map;
+    if (fo2_pad_trace() && trace_map++ < 8)
+        fprintf(stderr, "[fo2-pad] built native driving action map: LX steer, RT gas, LT brake, 9 buttons\n");
+    return DI_OK;
+}
+#endif
 
 /* ---- test hook: the player's input controller ----------------------------------
  * 0x407750 is the player's steering joy-event handler (cdecl: port, id,
@@ -1123,6 +1280,7 @@ uint32_t dipad_call(CPU *c, uint32_t self, const char *nm, int nargs, const uint
  * the autotest script can peek it as "@in+<offset>". */
 static uint32_t g_in_ctx;
 uint32_t dipad_input_ctx(void){ return g_in_ctx; }
+#ifndef FLATOUT2
 void sub_00407750_orig(CPU *c);
 void sub_00407750(CPU *c){
     uint32_t ctx = MR32(c->esp + 0x10u);
@@ -1132,3 +1290,4 @@ void sub_00407750(CPU *c){
     }
     sub_00407750_orig(c);
 }
+#endif

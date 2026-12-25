@@ -1,5 +1,7 @@
 # Current issues
 
+- Verify Xbox controller behavior on iPad; menus, racing, and force feedback are user-confirmed on the tested macOS/Chrome setup. Controller-button menu prompts are not implemented.
+- Hide all on-screen touch controls after meaningful gamepad input and restore them on touch input across both menus and races; connection alone or stick drift should not hide them.
 - Parked rendering-parity follow-up: the post combination pass derives its half-texel UV offset from logical 1280×1024 dimensions rather than the physical 3072×1920 texture, leaving a 0.7 × 0.4375 source-texel sampling discrepancy. See docs/PIX_RENDERING_ANALYSIS.md.
 - Parked GPU validation follow-up: the final Fields capture records 12 submissions referencing destroyed `blit rect 3072x1920` temporary textures. Determine whether these originate in game-frame submission or GPU Inspector capture before changing resource lifetimes. See docs/PIX_RENDERING_ANALYSIS.md.
 - Audit production server load and security; address any risks found.

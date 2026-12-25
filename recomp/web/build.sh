@@ -102,7 +102,7 @@ HDRSUM="$( (cat runtime/cpu.h runtime/web/compat/wasm_plat.h; echo "$CFLAGS $SHA
 # counterpart; netrace.c's sub_0053ed20/sub_004b3e40 are NFS code that would run
 # at FlatOut addresses).  drift.c is FlatOut's own free-roam drift module and is
 # needed: roam.c calls drift_frame.
-RT="mem dispatch genexec heap watchdog win32 win32_ext com flatout_sha effect_smp_scope fo2_compat flatout_alt_key flatout_spy_dbg debug res fileio d3dx_hle vsemu oracle autotest lifecycle widescreen framerate dinput_pad dikeys keyboard dinput_kbd career intro drifttest roam roam_core roam_game mprace horn hornmenu powerunits carsfx racehorn racenet winsock online module modheap enhance headlights language sponsors lobbyclick olfilter tunegraph menusize regional sndlead carshadow movie drift"
+RT="mem dispatch genexec heap watchdog win32 win32_ext com flatout_sha effect_smp_scope fo2_compat fo2_controller flatout_alt_key flatout_spy_dbg debug res fileio d3dx_hle vsemu oracle autotest lifecycle widescreen framerate dinput_pad dikeys keyboard dinput_kbd career intro drifttest roam roam_core roam_game mprace horn hornmenu powerunits carsfx racehorn racenet winsock online module modheap enhance headlights language sponsors lobbyclick olfilter tunegraph menusize regional sndlead carshadow movie drift"
 WEB="$(cd runtime/web && ls *.c | sed 's/\.c$//')"
 # Runtime membership is build-configuration-dependent. Remove stale objects
 # from a previous NFS build before linking, otherwise an omitted patch module
@@ -131,6 +131,15 @@ rm -f "$OUT/nfsu2.wasm"
 # when the original found no key.
 $CC $TARGET $OPT $FEAT -o "$OUT/nfsu2.wasm" $OBJS \
   -Wl,--wrap=sub_0055aca0 \
+  -Wl,--wrap=sub_0055b490 \
+  -Wl,--wrap=sub_00550190 \
+  -Wl,--wrap=sub_00550270 \
+  -Wl,--wrap=sub_005502b0 \
+  -Wl,--wrap=sub_00550300 \
+  -Wl,--wrap=sub_005503f0 \
+  -Wl,--wrap=sub_00553220 \
+  -Wl,--wrap=sub_0045dce0 \
+  -Wl,--wrap=sub_0045f9f0 \
   -Wl,--wrap=sub_0046c8e0 \
   -Wl,--wrap=sub_0046fa50 \
   -Wl,--wrap=sub_005ea310 \
