@@ -24,6 +24,7 @@
 - Widescreen support is postponed; the game intentionally uses its original 4:3 presentation for now. Previous experiments are recorded in `recomp/FLATOUT_WIDESCREEN.md`.
 - Online mode and replacing NFS branding/names and restyling the website UI are done.
 - The black square that intermittently appeared in the menu is no longer observed.
+- The Android install prompt identifies the site as Underground 2 Revived. The web app manifest now uses FlatOut 2 branding; confirm the prompt on Android after deployment.
 
 ## Deferred touch-control follow-ups
 

@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Underground 2 Revived",
-  "short_name": "Underground 2",
-  "description": "Need for Speed: Underground 2 (2004) in the browser, with free roam and Online races with friends. Fan project, not affiliated with Electronic Arts.",
+  "name": "FlatOut 2 Web Port",
+  "short_name": "FlatOut 2",
+  "description": "A fan-made web port of FlatOut 2. Play the original game in your browser. Fan project. Not affiliated with or endorsed by Bugbear Entertainment.",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",
