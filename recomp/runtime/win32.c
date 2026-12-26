@@ -82,12 +82,15 @@ int g_bt_on = 0;
 #define IMP_MAGIC 0xF0000000u
 
 static uint32_t g_keyboard_hook;
-void win32_keyboard_hook_message(CPU *c, uint32_t msg, uint32_t vk, uint32_t lp){
+static _Thread_local uint32_t tl_keyboard_hook_unicode;
+uint32_t win32_keyboard_hook_unicode(void){ return tl_keyboard_hook_unicode; }
+void win32_keyboard_hook_message(CPU *c, uint32_t msg, uint32_t vk, uint32_t lp, uint32_t uni){
     if (!g_keyboard_hook || (msg != 0x0100u && msg != 0x0101u &&
                              msg != 0x0104u && msg != 0x0105u)) return;
     /* WH_KEYBOARD receives HC_ACTION, the virtual key and the same key
      * flags as the queued WM_KEYDOWN/UP. FlatOut's callback at 0x55aad0
-     * maintains its own 256-key table from these calls. */
+     * maintains its own 256-key table from these calls.  uni is the
+     * browser key's Unicode code point for ToUnicode/ToAscii. */
     const uint32_t args[3] = {0u, vk, lp};
     static unsigned shown;
     if (shown++ < 16u)
@@ -95,7 +98,10 @@ void win32_keyboard_hook_message(CPU *c, uint32_t msg, uint32_t vk, uint32_t lp)
 #ifdef FLATOUT2
     { void fo2_touch_key_event(uint32_t, uint32_t); fo2_touch_key_event(vk, lp); }
 #endif
+    uint32_t prev = tl_keyboard_hook_unicode;
+    tl_keyboard_hook_unicode = uni;
     call_guest(c, g_keyboard_hook, 3, args);
+    tl_keyboard_hook_unicode = prev;
 }
 
 /* Guest heap, VirtualAlloc and friends: runtime/heap.c. */

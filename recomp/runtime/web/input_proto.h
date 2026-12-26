@@ -71,7 +71,8 @@ enum {
 
 /* page -> wasm events */
 enum {
-    IEV_KEY_DOWN = 1,     /* dik, vk, flags, chars; b = the key's plain character (WM_SYSCHAR) */
+    IEV_KEY_DOWN = 1,     /* dik, vk, flags, chars; a = Unicode code point typed (0: none),
+                             b = the key's plain character (WM_SYSCHAR) */
     IEV_KEY_UP = 2,
     IEV_KEY_TAP = 3,      /* down + up at once (Caps Lock on macOS: one event per toggle) */
     IEV_MOUSE_MOVE = 4,   /* a, b = position in the shown image, 1/65536 of its size (may be outside) */
@@ -81,7 +82,8 @@ enum {
     IEV_FOCUS = 8,        /* a = 1 active / 0 inactive, b = IREASON_* */
     IEV_RELEASE_ALL = 9,  /* b = IREASON_*: every key and button the game holds goes up */
     IEV_QUIT = 10,        /* the player asked to quit: WM_CLOSE */
-    IEV_TEXT = 11,        /* chars typed with no key (a phone's keyboard): WM_CHAR each, 0x08 deletes, 0x0D accepts */
+    IEV_TEXT = 11,        /* a = a Unicode code point typed with no key (a phone's keyboard): WM_CHAR each,
+                             0x08 deletes, 0x0D accepts; if a == 0, ch[0..nch) are legacy cp1252 bytes */
     IEV_LOG = 12,         /* Download log: how long ago the last frame was, a stall report if long (watchdog.c) */
 };
 enum {                    /* event flags */
@@ -100,8 +102,8 @@ enum {                    /* why the page sent a focus change or a release */
 
 typedef struct {
     uint8_t type, dik, vk, flags;
-    uint8_t nch, ch[3];           /* WM_CHAR bytes, cp1252 */
-    int32_t a, b;
+    uint8_t nch, ch[3];           /* WM_CHAR bytes, cp1252 (legacy IEV_TEXT when a == 0) */
+    int32_t a, b;                 /* key: a = Unicode code point, b = WM_SYSCHAR; text: a = Unicode code point */
 } InEv;
 
 /* wasm -> page synthetic input (kbd.h KSYN_*) */

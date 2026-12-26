@@ -133,7 +133,7 @@ export interface InputSubsystem extends Subsystem {
   padUsed?(): number;
   /** the game's text entry while it is up (a new profile's name, the LAN name), else null */
   textEntry?(): TextEntry | null;
-  /** characters typed with no key (a phone's keyboard, textentry.ts), cp1252: WM_CHAR each, 8 deletes, 13 accepts */
+  /** characters typed with no key (a phone's keyboard, textentry.ts), as Unicode code points: WM_CHAR each, 8 deletes, 13 accepts */
   text?(chars: number[]): void;
 }
 

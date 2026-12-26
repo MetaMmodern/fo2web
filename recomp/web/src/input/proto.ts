@@ -47,7 +47,8 @@ export const IM_MENU_SCALE = 39;    // page: float bits, the menus' help bar but
 export const IM_TEXT = 40;          // wasm: 40..63, its text (cp1252, NUL-padded)
 export const IM_HDR_WORDS = 64;
 
-// events, page -> wasm
+// events, page -> wasm: key down a = Unicode code point typed, b = WM_SYSCHAR;
+// text events carry the Unicode code point in a (legacy events when a == 0)
 export const IEV_KEY_DOWN = 1;
 export const IEV_KEY_UP = 2;
 export const IEV_KEY_TAP = 3;

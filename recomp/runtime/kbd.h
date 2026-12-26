@@ -29,6 +29,7 @@ int      kbd_ev_get(uint32_t seq, KbdEv *e);
 
 /* ---- window messages from the host -------------------------------------- */
 void kbd_post(uint32_t msg, uint32_t wp, uint32_t lp);   /* any thread */
+void kbd_post_uni(uint32_t msg, uint32_t wp, uint32_t lp, uint32_t uni);
 void kbd_post_mousemove(uint32_t wp, uint32_t lp);       /* coalesced, as Windows does */
 void kbd_pump(void);                                     /* guest thread */
 

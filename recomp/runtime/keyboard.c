@@ -21,6 +21,7 @@
 
 uint32_t host_ms(void);                    /* win32.c: GetTickCount's clock */
 void win32_post_message(uint32_t msg, uint32_t wp, uint32_t lp);   /* win32_ext.c */
+void win32_post_message_uni(uint32_t msg, uint32_t wp, uint32_t lp, uint32_t uni);
 int  win32_msg_room(void);                                       /* win32_ext.c */
 
 int kbd_log(void){
@@ -151,39 +152,44 @@ int kbd_ev_get(uint32_t seq, KbdEv *e){
 
 /* ---- host -> guest window messages --------------------------------------- */
 #define MQN 1024u
-static struct { uint32_t m, wp, lp; } g_mq[MQN];
+/* uni: the key's Unicode code point for ToUnicode/ToAscii inside the keyboard
+ * hook (0 with kbd_post: no browser character) */
+static struct { uint32_t m, wp, lp, uni; } g_mq[MQN];
 static unsigned g_mq_h = 0, g_mq_t = 0;   /* head (read), tail (write) */
 static pthread_mutex_t g_mmx = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_mq_drop = 0;
 
-static void post_locked(uint32_t m, uint32_t wp, uint32_t lp){
+static void post_locked(uint32_t m, uint32_t wp, uint32_t lp, uint32_t uni){
     unsigned nx = (g_mq_t + 1u) % MQN;
     if (nx == g_mq_h){ g_mq_drop++; return; }
-    g_mq[g_mq_t].m = m; g_mq[g_mq_t].wp = wp; g_mq[g_mq_t].lp = lp;
+    g_mq[g_mq_t].m = m; g_mq[g_mq_t].wp = wp; g_mq[g_mq_t].lp = lp; g_mq[g_mq_t].uni = uni;
     g_mq_t = nx;
 }
-void kbd_post(uint32_t m, uint32_t wp, uint32_t lp){
+void kbd_post_uni(uint32_t m, uint32_t wp, uint32_t lp, uint32_t uni){
     pthread_mutex_lock(&g_mmx);
-    post_locked(m, wp, lp);
+    post_locked(m, wp, lp, uni);
     pthread_mutex_unlock(&g_mmx);
+}
+void kbd_post(uint32_t m, uint32_t wp, uint32_t lp){
+    kbd_post_uni(m, wp, lp, 0);
 }
 void kbd_post_mousemove(uint32_t wp, uint32_t lp){
     pthread_mutex_lock(&g_mmx);
     unsigned last = (g_mq_t + MQN - 1u) % MQN;
     if (g_mq_h != g_mq_t && g_mq[last].m == 0x0200u){ g_mq[last].wp = wp; g_mq[last].lp = lp; }
-    else post_locked(0x0200u, wp, lp);
+    else post_locked(0x0200u, wp, lp, 0);
     pthread_mutex_unlock(&g_mmx);
 }
 void kbd_pump(void){
     int room = win32_msg_room();
     for (;;){
-        uint32_t m, wp, lp;
+        uint32_t m, wp, lp, uni;
         pthread_mutex_lock(&g_mmx);
         if (g_mq_h == g_mq_t || room <= 8){ pthread_mutex_unlock(&g_mmx); break; }
-        m = g_mq[g_mq_h].m; wp = g_mq[g_mq_h].wp; lp = g_mq[g_mq_h].lp;
+        m = g_mq[g_mq_h].m; wp = g_mq[g_mq_h].wp; lp = g_mq[g_mq_h].lp; uni = g_mq[g_mq_h].uni;
         g_mq_h = (g_mq_h + 1u) % MQN;
         pthread_mutex_unlock(&g_mmx);
-        win32_post_message(m, wp, lp);
+        win32_post_message_uni(m, wp, lp, uni);
         room--;
         if (kbd_log() && m != 0x0200u)
             fprintf(stderr, "[key] guest gets %-13s wParam 0x%08x lParam 0x%08x\n", kbd_msg_name(m), wp, lp);

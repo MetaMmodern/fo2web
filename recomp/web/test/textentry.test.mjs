@@ -28,9 +28,14 @@ test('the kinds with more characters', () => {
 });
 
 test('the game ends up with the field\'s text', () => {
-  const cases = [['NAME', 'T'], ['', 'THOM'], ['THOM', 'THO'], ['THOM', 'THAM'], ['THOM', 'THOM'], ['ABC', ''], ['Zoe', 'Zoé']];
+  const cases = [['NAME', 'T'], ['', 'THOM'], ['THOM', 'THO'], ['THOM', 'THAM'], ['THOM', 'THOM'], ['ABC', ''], ['Zoe', 'Zoé'],
+    ['', 'ИМЯ'], ['ИМЯ', 'ИМЯ123']];
   for (const [from, to] of cases) assert.equal(apply(from, edits(from, to)), to, `${from} -> ${to}`);
   assert.deepEqual(edits('NAME', 'T'), [8, 8, 8, 8, 0x54]);
   assert.deepEqual(edits('THOM', 'THOMAS'), [0x41, 0x53]);
   assert.deepEqual(edits('Zoe', 'Zoé'), [8, 0xE9]);
+  assert.deepEqual(edits('', 'ф'), [0x444]);
+});
+test('Cyrillic letters are accepted like Latin ones', () => {
+  assert.ok(takes(1, 'ф') && takes(1, 'Я') && fit('Профиль1', 1, 7) === 'Профиль');
 });

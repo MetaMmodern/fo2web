@@ -673,12 +673,13 @@ uint32_t call_guest(CPU *c, uint32_t fn, int nargs, const uint32_t *args);
 static uint32_t g_wndproc = 0;
 static uint32_t g_hwnd    = 0x00B00001u;
 #define WMQ 256
-static struct { uint32_t msg, wp, lp; } g_wmq[WMQ];
+static struct { uint32_t msg, wp, lp, uni; } g_wmq[WMQ];
 static int g_wmq_head = 0, g_wmq_tail = 0;
 static int g_wm_activated = 0;
 uint64_t g_wm_sent = 0, g_wm_dispatched = 0;
 void lifecycle_pump(void); int lifecycle_may_park(void);           /* lifecycle.c */
-void win32_keyboard_hook_message(CPU*, uint32_t, uint32_t, uint32_t);
+void win32_keyboard_hook_message(CPU*, uint32_t, uint32_t, uint32_t, uint32_t);
+uint32_t win32_keyboard_hook_unicode(void);
 
 /* FlatOut's profile editor and online chat translate the keyboard hook's
  * virtual keys themselves through ToAscii/ToUnicode.  They do not consume the
@@ -711,19 +712,21 @@ static int key_ascii(uint32_t vk, const uint8_t *state, uint8_t *out){
     }
 }
 
-static void wm_push(uint32_t m, uint32_t wp, uint32_t lp){
+static void wm_push(uint32_t m, uint32_t wp, uint32_t lp, uint32_t uni){
     int nx = (g_wmq_tail + 1) % WMQ;
     if (nx == g_wmq_head) return;
-    g_wmq[g_wmq_tail].msg = m; g_wmq[g_wmq_tail].wp = wp; g_wmq[g_wmq_tail].lp = lp;
+    g_wmq[g_wmq_tail].msg = m; g_wmq[g_wmq_tail].wp = wp; g_wmq[g_wmq_tail].lp = lp; g_wmq[g_wmq_tail].uni = uni;
     g_wmq_tail = nx;
 }
 /* autotest.c: synthetic WM_KEYDOWN/WM_KEYUP/WM_CHAR */
-void win32_post_message(uint32_t m, uint32_t wp, uint32_t lp){ wm_push(m, wp, lp); }
+void win32_post_message_uni(uint32_t m, uint32_t wp, uint32_t lp, uint32_t uni){ wm_push(m, wp, lp, uni); }
+void win32_post_message(uint32_t m, uint32_t wp, uint32_t lp){ wm_push(m, wp, lp, 0); }
 /* free entries in the queue (keyboard.c moves host messages in up to that) */
 int win32_msg_room(void){ return (g_wmq_head - g_wmq_tail - 1 + WMQ) % WMQ; }
-static int wm_pop(uint32_t *m, uint32_t *wp, uint32_t *lp){
+static int wm_pop(uint32_t *m, uint32_t *wp, uint32_t *lp, uint32_t *uni){
     if (g_wmq_head == g_wmq_tail) return 0;
     *m = g_wmq[g_wmq_head].msg; *wp = g_wmq[g_wmq_head].wp; *lp = g_wmq[g_wmq_head].lp;
+    *uni = g_wmq[g_wmq_head].uni;
     g_wmq_head = (g_wmq_head + 1) % WMQ;
     return 1;
 }
@@ -1532,11 +1535,11 @@ int win32_ext_call(CPU *c, const char *n, uint32_t *out){
     else if (!strcmp(n,"CreateWindowExA")){
         r = g_hwnd;
         if (!g_wm_activated){ g_wm_activated = 1;
-            wm_push(0x0018u, 1u, 0u);   /* WM_SHOWWINDOW  */
-            wm_push(0x001Cu, 1u, 0u);   /* WM_ACTIVATEAPP  active */
-            wm_push(0x0006u, 1u, 0u);   /* WM_ACTIVATE     WA_ACTIVE */
-            wm_push(0x0007u, 0u, 0u);   /* WM_SETFOCUS     */
-            wm_push(0x000Fu, 0u, 0u);   /* WM_PAINT        */
+            wm_push(0x0018u, 1u, 0u, 0u);   /* WM_SHOWWINDOW  */
+            wm_push(0x001Cu, 1u, 0u, 0u);   /* WM_ACTIVATEAPP  active */
+            wm_push(0x0006u, 1u, 0u, 0u);   /* WM_ACTIVATE     WA_ACTIVE */
+            wm_push(0x0007u, 0u, 0u, 0u);   /* WM_SETFOCUS     */
+            wm_push(0x000Fu, 0u, 0u, 0u);   /* WM_PAINT        */
         } }
     else if (!strcmp(n,"DestroyWindow")) r=1;
     else if (!strcmp(n,"GetDesktopWindow")) r=0x00B00000u;
@@ -1565,7 +1568,7 @@ int win32_ext_call(CPU *c, const char *n, uint32_t *out){
     else if (!strcmp(n,"SetWindowLongA")||!strcmp(n,"GetWindowLongA")) r=0;
     else if (!strcmp(n,"PeekMessageA")||!strcmp(n,"GetMessageA")){
         /* MSG: +0 hwnd +4 message +8 wParam +12 lParam +16 time +20 pt */
-        uint32_t pm=A(c,0), m=0, wp=0, lp=0;
+        uint32_t pm=A(c,0), m=0, wp=0, lp=0, uni=0;
         int remove = !strcmp(n,"GetMessageA") ? 1 : (A(c,4) & 1u);
         /* Host keyboard and mouse messages (keyboard.c), quit requests and
          * app (de)activation (WM_CLOSE / WM_ACTIVATE(APP), lifecycle.c) join
@@ -1592,8 +1595,8 @@ int win32_ext_call(CPU *c, const char *n, uint32_t *out){
         }
         if (g_wmq_head != g_wmq_tail){
             if (remove){
-                wm_pop(&m,&wp,&lp);
-                win32_keyboard_hook_message(c, m, wp, lp);
+                wm_pop(&m,&wp,&lp,&uni);
+                win32_keyboard_hook_message(c, m, wp, lp, uni);
             }
             else { m=g_wmq[g_wmq_head].msg; wp=g_wmq[g_wmq_head].wp; lp=g_wmq[g_wmq_head].lp; }
             if (pm){ mem_commit(pm,28);
@@ -1630,14 +1633,39 @@ int win32_ext_call(CPU *c, const char *n, uint32_t *out){
     else if (!strcmp(n,"GetKeyboardLayout")) r = 0x0409u; /* US English */
     else if (!strcmp(n,"ToAscii")){
         uint8_t ch, *state = A(c,2) && mem_is_committed(A(c,2) + 255u) ? g_mem + A(c,2) : 0;
-        uint32_t out = A(c,3);
-        if (key_ascii(A(c,0), state, &ch) && out && mem_is_committed(out)){ MR16(out) = ch; r = 1; }
+        uint32_t out = A(c,3), uni = win32_keyboard_hook_unicode();
+        if (uni){
+            /* The page already applied the browser layout.  FlatOut's hook
+             * keeps ToAscii's WORD in event+0 and its chat edit control reads
+             * that field as a WCHAR (its other text control reads event+0xc),
+             * so put the UTF-16 code unit(s) there for the whole Unicode range,
+             * not only cp1252's single-byte characters. */
+            if (uni <= 0xFFFFu){
+                if (out && mem_is_committed(out + 1u)){ MR16(out) = (uint16_t)uni; r = 1; }
+                else r = 0;
+            } else if (uni <= 0x10FFFFu && out && mem_is_committed(out + 3u)){
+                uint32_t u = uni - 0x10000u;
+                MR16(out) = (uint16_t)(0xD800u + (u >> 10)); MR16(out + 2u) = (uint16_t)(0xDC00u + (u & 0x3FFu));
+                r = 2;
+            } else r = 0;
+        }
+        else if (key_ascii(A(c,0), state, &ch) && out && mem_is_committed(out + 1u)){ MR16(out) = ch; r = 1; }
         else r = 0;
     }
     else if (!strcmp(n,"ToUnicode")){
         uint8_t ch, *state = A(c,2) && mem_is_committed(A(c,2) + 255u) ? g_mem + A(c,2) : 0;
-        uint32_t out = A(c,3), nout = A(c,4);
-        if (key_ascii(A(c,0), state, &ch) && out && nout && mem_is_committed(out + 1u)){ MR16(out) = ch; r = 1; }
+        uint32_t out = A(c,3), nout = A(c,4), uni = win32_keyboard_hook_unicode();
+        if (uni){
+            if (uni <= 0xFFFFu){
+                if (out && nout && mem_is_committed(out + 1u)){ MR16(out) = (uint16_t)uni; r = 1; }
+                else r = 0;
+            } else if (uni <= 0x10FFFFu && nout >= 2u && out && mem_is_committed(out + 3u)){
+                uint32_t u = uni - 0x10000u;
+                MR16(out) = (uint16_t)(0xD800u + (u >> 10)); MR16(out + 2u) = (uint16_t)(0xDC00u + (u & 0x3FFu));
+                r = 2;
+            } else r = 0;
+        }
+        else if (key_ascii(A(c,0), state, &ch) && out && nout && mem_is_committed(out + 1u)){ MR16(out) = ch; r = 1; }
         else r = 0;
     }
     /* --- synchronization --- */

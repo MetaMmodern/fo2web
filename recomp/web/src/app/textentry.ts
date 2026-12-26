@@ -9,7 +9,6 @@
 // It goes when the game's text entry does, and when a key goes to the game instead (a keyboard), until the next touch.
 import type { GameSession } from './game';
 import type { TextEntry } from '../input/index';
-import { cp1252 } from '../input/keymap';
 import { touchFirst } from './device';
 import { t } from './i18n';
 
@@ -18,12 +17,13 @@ const PUNCT = ' .,_@-`=[]\\;\'/<>?:"{}|+()*&%#!~';
 
 /** whether the game's text entry of this kind takes the character (0x4FF310) */
 export function takes(kind: number, ch: string): boolean {
-  const c = ch.length === 1 ? cp1252(ch.charCodeAt(0)) : -1;
-  if (c < 0x20 || c === 0x7F) return false;
-  if (/^[A-Za-z0-9]$/.test(ch)) return true;
+  if (ch.length !== 1) return false;
+  const cp = ch.codePointAt(0)!;
+  if (cp < 0x20 || cp === 0x7F) return false;
+  if (/^[A-Za-z0-9]$/.test(ch) || (cp >= 0x0400 && cp <= 0x04FF)) return true;
   if (kind === 4 && '@._'.includes(ch)) return true;
   if (kind === 5 && ' ,@.'.includes(ch)) return true;
-  return (kind === 0 || kind === 3) && ((c >= 0xC0 && c <= 0xFF) || PUNCT.includes(ch));
+  return (kind === 0 || kind === 3) && ((cp >= 0xC0 && cp <= 0xFF) || (cp < 0x80 && PUNCT.includes(ch)));
 }
 
 /** what the game's text entry of this kind keeps of s: the characters it takes, max of them */
@@ -31,13 +31,13 @@ export function fit(s: string, kind: number, max: number): string {
   return [...s].filter(ch => takes(kind, ch)).slice(0, max).join('');
 }
 
-/** the characters (cp1252) that turn the game's text from into to: a backspace (8) for each character after the
- *  part they share, then the rest of to */
+/** the characters (Unicode code points) that turn the game's text from into to: a backspace (8) for each character
+ *  after the part they share, then the rest of to */
 export function edits(from: string, to: string): number[] {
   let p = 0;
   while (p < from.length && p < to.length && from[p] === to[p]) p++;
   const out: number[] = Array(from.length - p).fill(8);
-  for (const ch of to.slice(p)) out.push(cp1252(ch.charCodeAt(0)));
+  for (const ch of to.slice(p)) out.push(ch.codePointAt(0)!);
   return out;
 }
 

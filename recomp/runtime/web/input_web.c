@@ -145,19 +145,20 @@ static uint32_t key_lparam(unsigned dik, int alt, int prev, int up){
     return 1u | ((uint32_t)(dik & 0x7Fu) << 16) | ((dik & 0x80u) ? (1u << 24) : 0u)
          | (alt ? (1u << 29) : 0u) | (prev ? (1u << 30) : 0u) | (up ? (1u << 31) : 0u);
 }
-static void post(uint32_t m, uint32_t wp, uint32_t lp){
-    kbd_post(m, wp, lp);
+static void post_uni(uint32_t m, uint32_t wp, uint32_t lp, uint32_t uni){
+    kbd_post_uni(m, wp, lp, uni);
     if (kbd_log()) fprintf(stderr, "[key]   -> %s 0x%02x lParam 0x%08x\n", kbd_msg_name(m), wp, lp);
 }
+static void post(uint32_t m, uint32_t wp, uint32_t lp){ post_uni(m, wp, lp, 0); }
 static int is_alt(unsigned dik){ return dik == DIK_LMENU || dik == DIK_RMENU; }
-static void press(unsigned dik, unsigned vk, int sys, int repeat){
+static void press(unsigned dik, unsigned vk, int sys, int repeat, uint32_t uni){
     if (!repeat){
         if (!g_down[dik].down) g_nheld++;
         g_down[dik].down = 1; g_down[dik].vk = (uint8_t)vk; g_down[dik].sys = (uint8_t)sys;
         g_down[dik].alttext = 0;
         kbd_set_key(KSRC_HOST, dik, 1);
     }
-    if (vk) post(sys ? WM_SYSKEYDOWN : WM_KEYDOWN, vk, key_lparam(dik, sys, repeat, 0));
+    if (vk) post_uni(sys ? WM_SYSKEYDOWN : WM_KEYDOWN, vk, key_lparam(dik, sys, repeat, 0), uni);
 }
 static void release(unsigned dik, int alt){
     Down *d = &g_down[dik];
@@ -211,7 +212,7 @@ static void key_down(const InEv *e){
             if (is_alt(dik)) g_alt_other = 0;
             else if (g_down[DIK_LMENU].down || g_down[DIK_RMENU].down) g_alt_other = 1;
         }
-        press(dik, e->vk, is_alt(dik) || alt, repeat);
+        press(dik, e->vk, is_alt(dik) || alt, repeat, 0);
         return;
     }
     int dead = (e->flags & IKF_DEAD) ? (e->nch ? e->ch[0] : '?') : 0;
@@ -221,10 +222,11 @@ static void key_down(const InEv *e){
     int opt = alt && !(e->flags & IKF_CTRL);
     int text = dead != 0;
     for (int i = 0; i < nch; i++) if (e->ch[i] >= 0x20 && e->ch[i] != '?') text = 1;
+    if (e->a >= 0x20 && e->a != 0x7F) text = 1;    /* Unicode the browser typed */
     int sys = opt && !text;
     if (sys) nch = 0;
     if (g_down[DIK_LMENU].down || g_down[DIK_RMENU].down) g_alt_other = 1;
-    press(dik, e->vk, sys, repeat);
+    press(dik, e->vk, sys, repeat, (uint32_t)e->a);
     if (!repeat) g_down[dik].alttext = (uint8_t)(opt && text);
     if (dead) post(sys ? WM_SYSDEADCHAR : WM_DEADCHAR, (uint32_t)dead, key_lparam(dik, sys, repeat, 0));
     for (int i = 0; i < nch; i++) post(WM_CHAR, e->ch[i], key_lparam(dik, 0, repeat, 0));
@@ -476,8 +478,19 @@ static void handle(const InEv *e){
     case IEV_KEY_DOWN: key_down(e); break;
     case IEV_KEY_UP:   key_up(e); break;
     case IEV_TEXT:                                       /* a phone's keyboard: characters, no key */
-        if (kbd_log()) fprintf(stderr, "[key] host text, %d char(s)\n", e->nch);
-        for (int i = 0; i < e->nch && i < 3; i++) post(WM_CHAR, e->ch[i], 1u);
+        if (e->a){                                       /* Unicode code point the page typed */
+            uint32_t cp = (uint32_t)e->a;
+            if (kbd_log()) fprintf(stderr, "[key] host text U+%04X\n", cp);
+            if (cp <= 0xFFFFu) post(WM_CHAR, cp, 1u);
+            else if (cp <= 0x10FFFFu){
+                cp -= 0x10000u;
+                post(WM_CHAR, 0xD800u + (cp >> 10), 1u);
+                post(WM_CHAR, 0xDC00u + (cp & 0x3FFu), 1u);
+            }
+        } else {
+            if (kbd_log()) fprintf(stderr, "[key] host text, %d char(s)\n", e->nch);
+            for (int i = 0; i < e->nch && i < 3; i++) post(WM_CHAR, e->ch[i], 1u);
+        }
         break;
     case IEV_KEY_TAP: {                                  /* Caps Lock on macOS */
         InEv u = *e; u.type = IEV_KEY_UP; u.flags &= (uint8_t)~IKF_REPEAT;
@@ -786,13 +799,13 @@ static void cs_key(int down, unsigned dik, int repeat){
     unsigned fl = cs_flags();
     if (dik == DIK_CAPITAL){ cs_push(IEV_KEY_TAP, dik, k->vk, fl, 0, 0, 0, 0); return; }   /* macOS */
     if (!down){ cs_push(IEV_KEY_UP, dik, k->vk, fl, 0, 0, 0, 0); return; }
-    /* charsOf(): WM_CHAR bytes, and the plain character for WM_SYSCHAR */
-    uint8_t ch[1]; int nch = 0; unsigned sys = 0;
+    /* charsOf(): WM_CHAR bytes, the Unicode code point typed, and the plain character for WM_SYSCHAR */
+    uint8_t ch[1]; int nch = 0; unsigned sys = 0, uni = 0;
     switch (dik){
-    case 0x1C: case 0x9C: ch[0] = 0x0D; nch = 1; break;    /* Enter, NumpadEnter */
-    case 0x0E: ch[0] = 0x08; nch = 1; break;               /* Backspace */
-    case 0x01: ch[0] = 0x1B; nch = 1; break;               /* Escape */
-    case 0x0F: ch[0] = 0x09; nch = 1; break;               /* Tab */
+    case 0x1C: case 0x9C: ch[0] = 0x0D; nch = 1; uni = 0x0D; break;    /* Enter, NumpadEnter */
+    case 0x0E: ch[0] = 0x08; nch = 1; uni = 0x08; break;               /* Backspace */
+    case 0x01: ch[0] = 0x1B; nch = 1; uni = 0x1B; break;               /* Escape */
+    case 0x0F: ch[0] = 0x09; nch = 1; uni = 0x09; break;               /* Tab */
     default: {
         unsigned c = cs_keychar(dik);
         if (!c) break;
@@ -800,16 +813,16 @@ static void cs_key(int down, unsigned dik, int repeat){
         sys = plain;
         if (cs_ctrl() && !cs_alt()){                        /* Ctrl+letter: a control character */
             unsigned u = (c >= 'a' && c <= 'z') ? c - 0x20u : c;
-            if (u >= 'A' && u <= 'Z'){ ch[0] = (uint8_t)(u - 0x40u); nch = 1; }
+            if (u >= 'A' && u <= 'Z'){ ch[0] = (uint8_t)(u - 0x40u); nch = 1; uni = ch[0]; }
             sys = 0;
         } else if (cs_alt() && !cs_ctrl() &&
                    (c == plain || c == ((plain >= 'a' && plain <= 'z') ? plain - 0x20u : plain))){
             /* index.ts charsOf on macOS: Option+key is a command when e.key
              * is the key's own character or its capital (synthetic events
              * carry no Option characters); Option+Shift+1 ('!') is text */
-        } else { ch[0] = (uint8_t)c; nch = 1; }
+        } else { ch[0] = (uint8_t)c; nch = 1; uni = c; }
     } }
-    cs_push(IEV_KEY_DOWN, dik, k->vk, fl | (repeat ? IKF_REPEAT : 0u), ch, nch, 0, (int32_t)sys);
+    cs_push(IEV_KEY_DOWN, dik, k->vk, fl | (repeat ? IKF_REPEAT : 0u), ch, nch, (int32_t)uni, (int32_t)sys);
 }
 /* synth.ts modifier() */
 static void cs_modifier(unsigned dik, int down){

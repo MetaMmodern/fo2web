@@ -237,5 +237,6 @@ npm run build
 
 These cover menu/race transitions, immediate touch restoration, idle connection,
 small drift, trigger-only activity, held input, disconnects, input release on
-handover, and preservation of real driving-axis values. iPad/browser runtime
-verification remains pending.
+handover, and preservation of real driving-axis values. The user confirmed
+controller/touch overlay switching works in the production deployment on
+Android Chrome. iPad verification remains pending.

@@ -12,13 +12,14 @@
  * scripts can hold ("nstap opt+shift+1"), and with Cmd, it prints the
  * key-down record the driver writes into the event ring (none with Cmd: the
  * browser's shortcut):
- *   K <dik> <mods> <caps> <vk> <flags> <nch> <ch0> <ch1> <ch2> <sys> */
+ *   K <dik> <mods> <caps> <vk> <flags> <nch> <ch0> <ch1> <ch2> <sys> <uni> */
 #include "../../runtime/web/input_web.c"
 
 /* ---- the rest of the runtime, as far as input_web.c calls it ---------------- */
 void kbd_set_key(int src, unsigned dik, int down){ (void)src; (void)dik; (void)down; }
 void kbd_release_source(int src){ (void)src; }
 void kbd_post(uint32_t msg, uint32_t wp, uint32_t lp){ (void)msg; (void)wp; (void)lp; }
+void kbd_post_uni(uint32_t msg, uint32_t wp, uint32_t lp, uint32_t uni){ (void)msg; (void)wp; (void)lp; (void)uni; }
 void kbd_post_mousemove(uint32_t wp, uint32_t lp){ (void)wp; (void)lp; }
 int kbd_log(void){ return 0; }
 const char *kbd_msg_name(uint32_t msg){ (void)msg; return "?"; }
@@ -54,8 +55,8 @@ int main(void){
                 for (uint32_t i = w0; i != w1; i++){
                     const InEv *e = &g_mb.ev[i & (INPUT_EV_N - 1u)];
                     if (e->type != IEV_KEY_DOWN || e->dik != dik) continue;
-                    printf("K %u %u %d %u %u %u %u %u %u %d\n", dik, MODS[m], caps, e->vk, e->flags, e->nch,
-                           e->ch[0], e->ch[1], e->ch[2], (int)e->b);
+                    printf("K %u %u %d %u %u %u %u %u %u %d %d\n", dik, MODS[m], caps, e->vk, e->flags, e->nch,
+                           e->ch[0], e->ch[1], e->ch[2], (int)e->b, (int)e->a);
                     n++;
                 }
                 atomic_store(&MH(IM_EV_R), w1);                 /* the input thread's part: consumed */

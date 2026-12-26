@@ -3,7 +3,9 @@
 //
 // Keys:  KeyboardEvent.code gives the key's position (DirectInput scan code,
 //        layout independent) and its Windows virtual-key code; e.key gives
-//        the characters the layout typed (WM_CHAR, cp1252).  The C side
+//        the characters the layout typed.  The mailbox carries the key's
+//        Windows character as cp1252 (WM_CHAR) and its Unicode code point
+//        (ToUnicode/ToAscii in the game's keyboard hook).  The C side
 //        applies keyboard_mac.m's delivery rules (Alt and SYS messages,
 //        autorepeat, keys whose release was lost).  Every key the game uses
 //        has its browser default prevented; Meta combinations stay the
@@ -113,7 +115,7 @@ export interface InputHandle {
   padUsed(): number;
   /** the game's text entry while it is up, else null */
   textEntry(): TextEntry | null;
-  /** characters typed with no key (a phone's keyboard), cp1252: WM_CHAR each, 8 deletes, 13 accepts */
+  /** characters typed with no key (a phone's keyboard), as Unicode code points: WM_CHAR each, 8 deletes, 13 accepts */
   text(chars: number[]): void;
   /** diagnostic: n empty events, each timed from the page's write until the
    *  input thread has handled it (busy-waits on the main thread, max 20 ms each);
@@ -128,6 +130,7 @@ const USE_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel'];
 /** the characters a key the page presses types, as a keyboard's does: the game's text fields and some of its prompts
  *  take Enter and Escape only as characters (runtime/dinput_pad.c fe_keys) */
 const PAGE_KEY_CHARS: Record<string, number[]> = { Enter: [13], Escape: [27] };
+const PAGE_KEY_UNI: Record<string, number> = { Enter: 13, Escape: 27 };
 
 const detectMac = () => {
   const p = (navigator as unknown as { userAgentData?: { platform?: string } }).userAgentData?.platform ?? navigator.platform ?? '';
@@ -208,8 +211,8 @@ export function attachInput(proc: GameProcess, element: HTMLElement, opts: Input
     if (!k) return;
     if (!pass.has(e.code)) e.preventDefault();
     if (mac && e.code === 'CapsLock') { push(IEV_KEY_TAP, k.dik, k.vk, flagsOf(e)); return; }
-    const { chars, dead, sys } = charsOf(e.code, e);
-    push(IEV_KEY_DOWN, k.dik, vkOf(e.code, e, k.vk), flagsOf(e) | (e.repeat ? IKF_REPEAT : 0) | (dead ? IKF_DEAD : 0), chars, 0, sys);
+    const { chars, dead, sys, uni } = charsOf(e.code, e);
+    push(IEV_KEY_DOWN, k.dik, vkOf(e.code, e, k.vk), flagsOf(e) | (e.repeat ? IKF_REPEAT : 0) | (dead ? IKF_DEAD : 0), chars, uni, sys);
   }
   function onKeyUp(e: KeyboardEvent) {
     // every release goes to the game, even one aimed at the page's own UI:
@@ -432,7 +435,7 @@ export function attachInput(proc: GameProcess, element: HTMLElement, opts: Input
     lastInput() { return refused ? null : lastUse; },
     key(code, down) {
       const k = CODES[code];
-      if (k && !detached) push(down ? IEV_KEY_DOWN : IEV_KEY_UP, k.dik, k.vk, 0, down ? PAGE_KEY_CHARS[code] ?? [] : []);
+      if (k && !detached) push(down ? IEV_KEY_DOWN : IEV_KEY_UP, k.dik, k.vk, 0, down ? PAGE_KEY_CHARS[code] ?? [] : [], down ? PAGE_KEY_UNI[code] ?? 0 : 0);
     },
     touchPad(t) { pads?.setTouch(t); },
     viewRoll(rad) { if (h && !detached) { f32[0] = rad; Atomics.store(h, IM_VIEW_ROLL, f32Bits[0]); } },
@@ -455,7 +458,7 @@ export function attachInput(proc: GameProcess, element: HTMLElement, opts: Input
     },
     text(chars) {
       if (detached) return;
-      for (let i = 0; i < chars.length; i += 3) push(IEV_TEXT, 0, 0, 0, chars.slice(i, i + 3));
+      for (const ch of chars) push(IEV_TEXT, 0, 0, 0, [], ch);
     },
     detach() {
       if (detached) return;

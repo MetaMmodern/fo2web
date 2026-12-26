@@ -113,36 +113,40 @@ export function keyVk(code: string, e: KeyEventLike, vk: number, layout: Map<str
 
 /**
  * WM_CHAR bytes for a key down; sys = the plain character for WM_SYSCHAR when
- * Alt makes it a command.  runtime/web/input_web.c (cs_key) does the same for
- * the autotest's keys on a page without this layer, for synthetic events on
- * the US layout with macOS rules (web/test/input-chars.test.mjs compares them).
+ * Alt makes it a command; uni = the Unicode code point ToUnicode should return
+ * for this key (0: no text).  chars stays cp1252 for the WM_CHAR path.
+ * runtime/web/input_web.c (cs_key) does the same for the autotest's keys on a
+ * page without this layer, for synthetic events on the US layout with macOS
+ * rules (web/test/input-chars.test.mjs compares them).
  */
 export function keyChars(code: string, e: KeyEventLike, mac: boolean, layout: Map<string, string> | null):
-    { chars: number[]; dead: boolean; sys: number } {
+    { chars: number[]; dead: boolean; sys: number; uni: number } {
   switch (code) {
-    case 'Enter': case 'NumpadEnter': return { chars: [0x0D], dead: false, sys: 0 };
-    case 'Backspace': return { chars: [0x08], dead: false, sys: 0 };
-    case 'Escape': return { chars: [0x1B], dead: false, sys: 0 };
-    case 'Tab': return { chars: [0x09], dead: false, sys: 0 };
+    case 'Enter': case 'NumpadEnter': return { chars: [0x0D], dead: false, sys: 0, uni: 0x0D };
+    case 'Backspace': return { chars: [0x08], dead: false, sys: 0, uni: 0x08 };
+    case 'Escape': return { chars: [0x1B], dead: false, sys: 0, uni: 0x1B };
+    case 'Tab': return { chars: [0x09], dead: false, sys: 0, uni: 0x09 };
   }
-  if (e.key === 'Dead') return { chars: [0x3F], dead: true, sys: 0 };       // the spacing character is not exposed
+  if (e.key === 'Dead') return { chars: [0x3F], dead: true, sys: 0, uni: 0 };  // the spacing character is not exposed
   const cps = [...e.key];
-  if (cps.length !== 1 || e.metaKey) return { chars: [], dead: false, sys: 0 };
+  if (cps.length !== 1 || e.metaKey) return { chars: [], dead: false, sys: 0, uni: 0 };
   const altGr = e.getModifierState('AltGraph');
   const plain = baseChar(code, e, layout);
   const sysc = plain.length === 1 ? Math.max(0, cp1252(plain.codePointAt(0)!)) : 0;
   if (e.ctrlKey && !altGr && !e.altKey) {
     // Ctrl+letter types a control character, as TranslateMessage does
     const u = e.key.toUpperCase();
-    return { chars: u.length === 1 && u >= 'A' && u <= 'Z' ? [u.charCodeAt(0) - 0x40] : [], dead: false, sys: 0 };
+    const ctl = u.length === 1 && u >= 'A' && u <= 'Z' ? u.charCodeAt(0) - 0x40 : 0;
+    return { chars: ctl ? [ctl] : [], dead: false, sys: 0, uni: ctl };
   }
   if (e.altKey && !altGr && !e.ctrlKey) {
     // Windows/Linux: Alt+key is a command (WM_SYSKEYDOWN + WM_SYSCHAR).  macOS:
     // Option+key that types something else than the key's own character is text
-    if (!mac || e.key === plain || e.key === plain.toUpperCase()) return { chars: [], dead: false, sys: sysc };
+    if (!mac || e.key === plain || e.key === plain.toUpperCase()) return { chars: [], dead: false, sys: sysc, uni: 0 };
   }
-  const c = cp1252(cps[0].codePointAt(0)!);
-  return { chars: [c >= 0 ? c : 0x3F], dead: false, sys: sysc };
+  const cp = cps[0].codePointAt(0)!;
+  const c = cp1252(cp);
+  return { chars: c >= 0 ? [c] : [], dead: false, sys: sysc, uni: cp };
 }
 
 /** the key (and Shift) that types ch, for nstype; null if none on this layout */

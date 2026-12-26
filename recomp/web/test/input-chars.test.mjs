@@ -46,10 +46,10 @@ function pageRecord(m, dik, mods, caps) {
   if (meta) return null;                                   // the browser's shortcut
   const e = { key: m.keyFor(code, shift, !!caps, true, null), ctrlKey: ctrl, altKey: alt, metaKey: meta,
     getModifierState: k => k === 'CapsLock' ? !!caps : false };
-  const { chars, dead, sys } = m.keyChars(code, e, true, null);
+  const { chars, dead, sys, uni } = m.keyChars(code, e, true, null);
   const flags = (alt ? IKF_ALT : 0) | (ctrl ? IKF_CTRL : 0) | (shift ? IKF_SHIFT : 0) | IKF_SYNTH | (dead ? IKF_DEAD : 0);
   const ch = [chars[0] ?? 0, chars[1] ?? 0, chars[2] ?? 0];
-  return { vk: m.keyVk(code, e, m.CODES[code].vk, null), flags, nch: Math.min(chars.length, 3), ch, sys };
+  return { vk: m.keyVk(code, e, m.CODES[code].vk, null), flags, nch: Math.min(chars.length, 3), ch, sys, uni };
 }
 
 test('ns* keys: the C driver (input_web.c) writes what the page would', { skip: !CC && 'no wasi-sdk in deps/' }, async () => {
@@ -61,8 +61,8 @@ test('ns* keys: the C driver (input_web.c) writes what the page would', { skip: 
   for (const l of out.split('\n')) {
     const f = l.split(' ');
     if (f[0] !== 'K') continue;
-    const [dik, mods, caps, vk, flags, nch, c0, c1, c2, sys] = f.slice(1).map(Number);
-    c.set(`${dik} ${mods} ${caps}`, { vk, flags, nch, ch: [c0, c1, c2], sys });
+    const [dik, mods, caps, vk, flags, nch, c0, c1, c2, sys, uni] = f.slice(1).map(Number);
+    c.set(`${dik} ${mods} ${caps}`, { vk, flags, nch, ch: [c0, c1, c2], sys, uni });
   }
   assert.match(out, /input_unit: \d+ key-down records/, 'input_unit ran to the end');
   const m = await keymap();
