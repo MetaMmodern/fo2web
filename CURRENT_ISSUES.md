@@ -1,5 +1,6 @@
 # Current issues
 
+- Confirm the revised support dialog and launcher button styling on FlatOut2.online.
 - Verify Xbox controller behavior on iPad; menus, racing, and force feedback are user-confirmed on the tested macOS/Chrome setup. Controller-button menu prompts are not implemented.
 - Keyboard steering feels sticky and causes oversteering compared with the original game; touch arrow steering may have the same problem. Investigate input timing and the original steering shaping; touch buttons currently enforce a 150 ms minimum press.
 - Parked rendering-parity follow-up: the post combination pass derives its half-texel UV offset from logical 1280×1024 dimensions rather than the physical 3072×1920 texture, leaving a 0.7 × 0.4375 source-texel sampling discrepancy. See docs/PIX_RENDERING_ANALYSIS.md.

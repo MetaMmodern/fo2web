@@ -1,6 +1,8 @@
 // The player-facing page (web/index.html): the start screen and the game.
 import './app/style.css';
 import { boot } from './app/shell';
+import { trackAnalytics } from './app/analytics';
+import { mountSupport } from './app/support';
 import { prepareLocalInspector } from './gpu/local-inspector';
 
 /** Place the existing, stateful page panels into the launcher's native dialogs before
@@ -46,11 +48,13 @@ function mountLauncherPanels(): void {
     event.preventDefault();
     dialog.showModal();
     dialog.querySelector<HTMLElement>('button, [tabindex], input, select')?.focus();
+    if (dialog.id === 'dialog-support') trackAnalytics('support_opened');
   });
 }
 
 async function start(): Promise<void> {
   mountLauncherPanels();
+  mountSupport();
   if (new URLSearchParams(location.search).get('gpuInspector') === '1') {
     try { await prepareLocalInspector(); }
     catch (e) { console.error('[gpu-inspector] could not start:', e); }
