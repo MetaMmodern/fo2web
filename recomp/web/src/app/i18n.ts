@@ -1,5 +1,4 @@
-// The start page in the player's language.  It is the game's own (settings.ini language, settings.ts LANGUAGES), so
-// one choice sets both, in Settings and in the list at the top; English until the player picks another.  English is
+// The start page follows the game's language (settings.ini) when a translation is available. English is
 // the source: each text is written in English where it is used, and t() looks that English up in the language's file
 // (web/src/app/lang/<language>.json, served as /lang/<language>.json, fetched once the language is picked), {name}
 // for the parts that change.  A text the file does not have stays English.  The start page's own markup is marked in
@@ -13,7 +12,7 @@
 // This module touches the DOM only when called with it, and imports nothing, so the pure modules (settings.ts) can
 // use it under node.
 
-/** the game's languages (runtime/language.c), settings.ini language's values; english is the default */
+/** Available launcher translations; the game language picker uses GAME_LANGUAGES in settings.ts. */
 export const LANGUAGES = ['english', 'french', 'german', 'italian', 'spanish', 'dutch', 'swedish', 'danish', 'korean',
   'chinese', 'japanese', 'russian', 'thai', 'portuguese', 'polish'] as const;
 export type Language = typeof LANGUAGES[number];

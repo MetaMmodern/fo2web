@@ -142,6 +142,7 @@ $CC $TARGET $OPT $FEAT -o "$OUT/nfsu2.wasm" $OBJS \
   -Wl,--wrap=sub_0045f9f0 \
   -Wl,--wrap=sub_0046c8e0 \
   -Wl,--wrap=sub_0046fa50 \
+  -Wl,--wrap=sub_0044f340 \
   -Wl,--wrap=sub_005ea310 \
   -Wl,--wrap=sub_005e9350 \
   -Wl,--wrap=sub_005e89b0 \

@@ -20,7 +20,7 @@
 
 import registryDefaults from '../../../app/registry-defaults.txt';
 import { browserName, check, checkBrowser, checkGpu, checkIsolation, checkStorage, fmtBytes, type Check } from './checks';
-import { codeOf, dateLocale, language as pageLanguage, lastLanguage, LANGUAGES, listOf, live, LOCALE, N, NATIVE, onLanguage, setLanguage, t, T, tn, tvars, type Msg } from './i18n';
+import { codeOf, dateLocale, language as pageLanguage, lastLanguage, listOf, live, N, onLanguage, setLanguage, t, T, tn, tvars, type Msg } from './i18n';
 import { loadGame, serverRev, type Loaded } from './loader';
 import { claimInstance } from './instance';
 import { LogRing, downloadBlob, stamp } from './logs';
@@ -36,7 +36,7 @@ import { PauseHint } from './pausehint';
 import { DriftPanel } from './drift';
 import type { PadPage } from '../input/gamepad';
 import type { NetQueue, NetRemoved } from '../net';
-import { checkSetting, HOST_FIXED, pageOnly, resolveEnv, settingsUpgrade, TEMPLATE, type Resolved } from './settings';
+import { browserGameLanguage, checkSetting, DEFAULT_GAME_LANGUAGE, HOST_FIXED, pageOnly, resolveEnv, settingsUpgrade, TEMPLATE, type Resolved } from './settings';
 import { exists, filesOf, listProfiles, PROFILES_DIR, readText, removeSaveDir, writeFile } from './savefs';
 import { turnOnAutosave } from './profile';
 import { crewControl, putKey, SettingsPanel, showCrewCounts } from './settings-ui';
@@ -277,10 +277,12 @@ async function loadSettings(): Promise<string | null> {
   return text;
 }
 /** this device's own defaults (a phone's: device.ts), below settings.ini and the page address */
-const DEVICE = deviceDefaults();
+const DEVICE = {
+  ...deviceDefaults(),
+  language: browserGameLanguage(navigator.languages?.length ? navigator.languages : [navigator.language]),
+};
 function resolved(host: Record<string, string> = {}): Resolved { return resolveEnv(settingsText, ENVIRONMENT, host, DEVICE); }
-/** the game's language (runtime/language.c): which language pack the page fetches ahead and counts */
-const language = (r: Resolved = resolved()) => (r.env.NFSU2_LANGUAGE ?? 'english').toLowerCase();
+const language = (r: Resolved = resolved()) => r.env.NFSU2_LANGUAGE ?? DEFAULT_GAME_LANGUAGE;
 /** the texture pack picked (runtime/web/texrep_web.c), '' for none: the one the page fetches ahead and counts */
 const texpack = (r: Resolved = resolved()) => { const v = (r.env.NFSU2_UI_TEXTURES ?? '').toLowerCase(); return v === 'original' ? '' : v; };
 
@@ -641,23 +643,9 @@ function menuName(): string {
 }
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-/** The page in the game's language (settings.ini language, the page address's on a development server): English until
- *  the player picks another, in Settings or in the list at the top.  A tab that does not own the saves follows the file. */
+/** The page follows the game's language where it has a translation. */
 function applyLanguage() {
-  void setLanguage(language(resolveEnv(settingsText ?? settings.text, ENVIRONMENT, {}, DEVICE)), logLine);
-  syncPicker();
-}
-/** the list at the top shows the language the file asks for (disabled where another tab owns the saves) */
-function syncPicker() {
-  const pick = document.querySelector<HTMLSelectElement>('#lang-pick');
-  if (!pick) return;
-  pick.value = language(resolveEnv(settingsText ?? settings.text, ENVIRONMENT, {}, DEVICE));
-  pick.disabled = !instance.owner;
-  // as wide as the name shown (CSS field-sizing where the browser has it; Firefox measures it here)
-  if (!CSS.supports?.('field-sizing', 'content')) {
-    const g = document.createElement('canvas').getContext('2d'), cs = getComputedStyle(pick);
-    if (g) { g.font = cs.font; pick.style.width = `${Math.ceil(g.measureText(pick.selectedOptions[0]?.textContent ?? '').width) + 80}px`; }
-  }
+  void setLanguage(language(), logLine);
 }
 
 /** the controller's share of the page while a game runs (gamepad.ts): Home, or both sticks pressed in, opens or
@@ -1302,7 +1290,8 @@ export async function boot() {
   // made here once: a closure made per game (in startGame) would keep that game's scope reachable
   fps.extra = () => session?.stats() ?? {};
   // the language this browser showed last, at once (settings.ini says which it is: applyLanguage, once it is read)
-  void setLanguage(lastLanguage(), logLine);
+  const last = lastLanguage();
+  if (checkSetting('language', last)?.ok) void setLanguage(last, logLine);
   settings = new SettingsPanel($('#settings'), {
     saveDir: SAVE, environment: ENVIRONMENT, defaults: DEVICE, onSaved: text => {
       const was = language() + '/' + texpack(); settingsText = text;
@@ -1310,16 +1299,10 @@ export async function boot() {
       players?.now();
       applyLanguage();
     },
-    onLoaded: applyLanguage,
+    onLoaded: () => { settingsText = settings.text; applyLanguage(); },
     // the tab that owns the saves is the one whose Play reads the file: another tab only looks
     readOnly: () => !instance.owner, say: pageToast, confirm: confirmBox,
   }, $('#online'));
-  // the language picker at the top: the same setting as Settings, Game, Language
-  const pick = document.querySelector<HTMLSelectElement>('#lang-pick');
-  if (pick) {
-    pick.replaceChildren(...LANGUAGES.map(l => Object.assign(document.createElement('option'), { value: l, textContent: NATIVE[l], lang: LOCALE[l] })));
-    pick.onchange = () => void settings.set('language', pick.value);
-  }
   // who plays on this server now (Online): only while no game runs here; with free roam on in a room, that room too,
   // and in crews (free roam on or not: the row shows them either way), how many are in each (on the Crews row's lines)
   players = watchPlayers((line, crews) => { settings.setStatus(line); settings.setCrewCounts(crews); }, () => !session && !starting, setReach,
@@ -1388,7 +1371,6 @@ export async function boot() {
   onLanguage(() => {
     renderProblems(); evaluate(); settings.render(); void saves.refresh(); keySheet.relabel(); lobbyPanel.redraw(); touch.relabel();
     helpSheet = null; $('#help-body').replaceChildren();
-    syncPicker();
   });
   const stageMenu = $<HTMLButtonElement>('#stage-menu');
   stageMenu.onpointerdown = e => e.preventDefault();     // the canvas keeps the focus (and with it the keyboard)
@@ -1420,7 +1402,7 @@ export async function boot() {
   // the settings and saves show at once (read only until this tab owns the saves), and again once it does
   void settings.refresh();
   void saves.refresh();
-  void instance.whenOwner.then(async () => { await loadSettings(); evaluate(); void settings.refresh(); void saves.refresh(); syncPicker(); });
+  void instance.whenOwner.then(async () => { await loadSettings(); evaluate(); void settings.refresh(); void saves.refresh(); });
   void checkGpu().then(setCheck);
   // Firefox's answer to its storage prompt comes later: the check again then
   void checkStorage().then(({ answer, ...c }) => { setCheck(c); void answer?.then(setCheck); });

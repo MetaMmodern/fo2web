@@ -16,6 +16,34 @@ const entry = `export * from './web/src/app/settings.ts'; export * as UI from '.
 const js = (await esbuild.build({ stdin: { contents: entry, resolveDir: ROOT, loader: 'ts' }, bundle: true, format: 'esm', write: false, platform: 'neutral' })).outputFiles[0].text;
 const S = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
 
+test('FlatOut language settings round-trip through settings.ini and reject unsupported languages', () => {
+  assert.deepEqual(S.keyDef('language').vals.split('|'),
+    ['english', 'french', 'german', 'italian', 'spanish', 'russian', 'czech', 'polish']);
+  let text = 'language = japanese\n';
+  assert.equal(S.resolveEnv(text, {}, {}).env.NFSU2_LANGUAGE, 'english');
+  text = S.UI.putKey(text, 'language', 'czech').text;
+  assert.equal(S.resolveEnv(text, {}, {}).env.NFSU2_LANGUAGE, 'czech');
+  assert.equal(S.resolveEnv(text, { NFSU2_LANGUAGE: 'dutch' }, {}).env.NFSU2_LANGUAGE, 'czech');
+  assert.equal(S.resolveEnv('NFSU2_LANGUAGE = chinese\n', {}, {}).env.NFSU2_LANGUAGE, 'english');
+  text = S.UI.putKey(text, 'language', 'russian').text;
+  assert.equal(S.resolveEnv(text, {}, {}).source.NFSU2_LANGUAGE, 'settings.ini');
+});
+
+test('browser locale supplies a default and never overrides a saved language', () => {
+  assert.equal(S.browserGameLanguage(['ru-RU', 'en-US']), 'russian');
+  assert.equal(S.browserGameLanguage(['ja-JP', 'fr-CA']), 'french');
+  assert.equal(S.browserGameLanguage(['uk', 'ru-RU']), 'english');
+  assert.equal(S.browserGameLanguage(['ru-UA', 'ru-RU']), 'english');
+  assert.equal(S.browserGameLanguage(['ru-RU', 'uk-UA']), 'english');
+  assert.equal(S.browserGameLanguage(['ja-JP', 'de-UA']), 'english');
+  assert.equal(S.browserGameLanguage(['invalid_tag', 'nl-NL']), 'english');
+  assert.equal(S.browserGameLanguage([]), 'english');
+  const defaults = { language: S.browserGameLanguage(['uk-UA', 'ru']) };
+  assert.equal(S.resolveEnv(null, {}, {}, defaults).env.NFSU2_LANGUAGE, 'english');
+  assert.equal(S.resolveEnv('language = russian\n', {}, {}, defaults).env.NFSU2_LANGUAGE, 'russian');
+  assert.equal(S.resolveEnv(null, {}, {}, { language: 'german' }).env.NFSU2_LANGUAGE, 'german');
+});
+
 // the player's file from the report (2026-10-24): the panel's old Car memory pool row left roam_carpool_kb = 11000
 const player = () => {
   let ini = S.TEMPLATE;

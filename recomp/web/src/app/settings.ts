@@ -16,8 +16,29 @@
 // This module is pure (no DOM, no OPFS) so it can be checked under node.
 import { blockedName } from './names.mjs';
 import { crewsOk, rgbsOk } from './crews';
-import { fill, LANGUAGES, N, type Vars } from './i18n';
-export { LANGUAGES };
+import { fill, N, type Vars } from './i18n';
+
+/** FlatOut's installed text tables with glyphs in the supplied fonts. */
+export const GAME_LANGUAGES = ['english', 'french', 'german', 'italian', 'spanish', 'russian', 'czech', 'polish'] as const;
+export const DEFAULT_GAME_LANGUAGE = 'english';
+
+type GameLanguage = typeof GAME_LANGUAGES[number];
+const GAME_LANGUAGE_BY_LOCALE = new Map<string, GameLanguage>([
+  ['en', 'english'], ['fr', 'french'], ['de', 'german'], ['it', 'italian'],
+  ['es', 'spanish'], ['ru', 'russian'], ['cs', 'czech'], ['pl', 'polish'],
+]);
+
+/** First usable browser preference. Treat Ukrainian and Ukraine-region locales as English. */
+export function browserGameLanguage(locales: readonly string[]): GameLanguage {
+  let preferred: GameLanguage | undefined;
+  for (const tag of locales) {
+    let locale: Intl.Locale;
+    try { locale = new Intl.Locale(tag); } catch { continue; }
+    if (locale.language === 'uk' || locale.region === 'UA') return DEFAULT_GAME_LANGUAGE;
+    preferred ??= GAME_LANGUAGE_BY_LOCALE.get(locale.language);
+  }
+  return preferred ?? DEFAULT_GAME_LANGUAGE;
+}
 
 /** bundle.m's K_* kinds, and the browser's own crews (a list of names: crews.ts).  ic: K_IC, "value ; comment" (the
  *  free-roam keys).  room: K_ROOM, text that does not read as a slur (names.mjs, as a player's name). */
@@ -148,9 +169,8 @@ export const KEYS: readonly KeyDef[] = [
   { key: 'online', env: 'NFSU2_ONLINE', kind: 'bool', scope: 'web' },
   // each profile's Save option set to Autosave once, before Play (the page's own: profile.ts turnOnAutosave)
   { key: 'autosave', env: 'NFSU2_AUTOSAVE', kind: 'bool', scope: 'web' },
-  // the game's language (runtime/language.c; the page fetches ahead only its language pack: datacache.ts).  Not in
-  // bundle.m's table: there a lower-case key, so it reaches the runtime as NFSU2_LANGUAGE all the same
-  { key: 'language', env: 'NFSU2_LANGUAGE', kind: 'enum', vals: LANGUAGES.join('|'), scope: 'web' },
+  // FlatOut's launcher reads this at startup (runtime/fo2_compat.c).
+  { key: 'language', env: 'NFSU2_LANGUAGE', kind: 'enum', vals: GAME_LANGUAGES.join('|'), scope: 'web' },
   // the movies' subtitles (runtime/language.c).  Not in bundle.m's table either
   { key: 'subtitles', env: 'NFSU2_SUBTITLES', kind: 'bool', scope: 'web' },
   // the player's horn, which the others hear too (runtime/horn.c).  Not in bundle.m's table either: NFSU2_HORN there
@@ -196,13 +216,10 @@ export const TEMPLATE = `# NFSU2 settings, read at every launch.
 # are not played.  [NFSU2_INTRO]
 #intro = skippable
 
-# The game's language: english, french, german, italian, spanish, dutch,
-# swedish, danish, korean, chinese, japanese, russian, thai, portuguese
-# (Brazil's) or polish.  French, German, Italian, Spanish, Japanese and
-# Russian come with their dubbed voices and movies where the server has the
-# language packs; Russian, Portuguese and Polish take their text from them
-# too.  [NFSU2_LANGUAGE]
-#language = english
+# FlatOut 2's text language. When unset, use the browser's preferred language,
+# or English if none matches or the locale is Ukrainian/Ukraine. [NFSU2_LANGUAGE]
+# ${GAME_LANGUAGES.join(', ')}
+#language = ${DEFAULT_GAME_LANGUAGE}
 
 # The movies' subtitles: the PSA, the tutorials and the story, in every
 # language but French, German, Italian and Spanish (whose movies are dubbed).
@@ -462,6 +479,7 @@ export const DEFAULTS: ReadonlyMap<string, string> = (() => {
 // a flag nobody reads (autotest.c do_quit, lifecycle.c leave).
 export const APP_DEFAULTS: Readonly<Record<string, string>> = {
   ALARM: '0', FIXMAT: '0', FIXMAT_MODE: '3', NOMOVIES: '0', SNDSYNC: '0', GPUVS: '1',
+  NFSU2_LANGUAGE: DEFAULT_GAME_LANGUAGE,
   // FlatOut's browser frame loop has no native timer callback. Keep the
   // front-end tick and target frame time moving so splash/loading transitions
   // are not left permanently on the first card.
@@ -654,8 +672,8 @@ const refuse = (why: string, value: string, v: Vars = {}): Refused => ({ ok: fal
 
 /** bundle.m apply_setting's validation, without the environment step.  null = "key =" (the default). */
 export function checkSetting(key: string, val: string): Checked | Refused | null {
-  const d = keyDef(key);
   const env = envNameOf(key);
+  const d = env === 'NFSU2_LANGUAGE' ? keyDef('language') : keyDef(key);
   let kind: Kind = d?.kind ?? 'raw';
   if (d?.ic) {                                   // "value ; comment"
     let n = 0;
@@ -786,6 +804,15 @@ export function resolveEnv(text: string | null, environment: Record<string, stri
   const other: Resolved['other'] = [];
   // the page address: never the mounts or the page's own variables (shell.ts filters them too)
   for (const k of Object.keys(env)) if (HOST_FIXED.has(k) || pageOnly(k, env[k], false)) { delete env[k]; delete source[k]; }
+  if ('NFSU2_LANGUAGE' in env) {
+    const language = checkSetting('language', env.NFSU2_LANGUAGE);
+    if (language?.ok) env.NFSU2_LANGUAGE = language.value;
+    else {
+      delete env.NFSU2_LANGUAGE;
+      delete source.NFSU2_LANGUAGE;
+      if (language) notes.push(`NFSU2_LANGUAGE = ${language.reason}, ignored`);
+    }
+  }
   if (text !== null) {
     for (const l of parseLines(text, notes)) {
       const d = keyDef(l.key);

@@ -8,12 +8,12 @@
 // are radio groups, the crews a list with buttons), each described by its help
 // line, so a screen reader and the keyboard get them as they are.
 
-import { checkSetting, DEFAULTS, keyDef, resolveEnv, settingsPut, TEMPLATE, type Resolved } from './settings';
+import { checkSetting, DEFAULTS, GAME_LANGUAGES, keyDef, resolveEnv, settingsPut, TEMPLATE, type Resolved } from './settings';
 import { readText, writeFile } from './savefs';
 import { playHorn, stopHorn } from './horn-preview';
 import { checkCrew, CREW_BIG, CREW_COLOUR_NAMES, CREW_MAX, CREW_PALETTE, crewsOf, crewsValue, freeColour, rgbsValue, type Crew } from './crews';
 import { roomHash } from './players';
-import { LANGUAGES, live, N, NATIVE, t, tn, tvars, type Language, type Msg } from './i18n';
+import { live, N, NATIVE, t, tn, tvars, type Language, type Msg } from './i18n';
 
 type Control =
   /** inv: on when the key is off (Ghost mode is roam_collide = off) */
@@ -35,12 +35,11 @@ interface Item { key: string; label: string; help: string; link?: { text: string
 interface Group { title: string; more: string; items: Item[]; status?: boolean; own?: boolean }
 
 /** each language's name in English (translated where it is shown), beside its own name */
-const LANGUAGE_NAMES: Record<Language, string> = {
-  english: N('English'), french: N('French'), german: N('German'), italian: N('Italian'), spanish: N('Spanish'), dutch: N('Dutch'),
-  swedish: N('Swedish'), danish: N('Danish'), korean: N('Korean'), chinese: N('Chinese'), japanese: N('Japanese'), russian: N('Russian'),
-  thai: N('Thai'), portuguese: N('Portuguese (Brazil)'), polish: N('Polish'),
+const LANGUAGE_NAMES: Record<typeof GAME_LANGUAGES[number], string> = {
+  english: N('English'), french: N('French'), german: N('German'), italian: N('Italian'), spanish: N('Spanish'),
+  russian: N('Russian'), czech: N('Czech'), polish: N('Polish'),
 };
-const LANGUAGE_OPTS = LANGUAGES.map(l => [l, LANGUAGE_NAMES[l]] as [string, string]);
+const LANGUAGE_OPTS = GAME_LANGUAGES.map(l => [l, LANGUAGE_NAMES[l]] as [string, string]);
 
 const GROUPS: Group[] = [
   { title: N('Online'), more: N('More online settings'), status: true, own: true, items: [
@@ -57,7 +56,7 @@ const GROUPS: Group[] = [
     { key: 'roam_max_cars', label: N('Players\' cars shown'), help: N('The nearest, 0 to 32.'), c: { t: 'num', min: 0, max: 32, step: 1 }, more: true },
   ] },
   { title: N('Game'), more: N('More game settings'), items: [
-    { key: 'language', label: N('Language'), help: N('The game\'s menus and subtitles, the voices in languages with a dub, and this page.'), c: { t: 'select', opts: LANGUAGE_OPTS } },
+    { key: 'language', label: N('Language'), help: N('The language of the game text. Changes apply the next time you press Play.'), c: { t: 'select', opts: LANGUAGE_OPTS } },
     { key: 'movies', label: N('Movies'), help: N('Intro, story and FMV movies.'), c: { t: 'switch' } },
     { key: 'subtitles', label: N('Subtitles'), help: N('The movies\' lines as text. English\'s are VileStuff\'s English Subtitles Fixed, with who says each line.'), link: { text: N('English Subtitles Fixed'), href: 'https://nfsmods.xyz/mod/5286' }, c: { t: 'switch' } },
     { key: 'autosave', label: N('Autosave'), help: N('Sets each profile\'s Save option in the game to Autosave once, so races, purchases and changes are saved without asking. Prompt or Off chosen afterwards in the game\'s Options, Gameplay stays.'), c: { t: 'switch' } },
@@ -265,7 +264,7 @@ export function showCrewCounts(root: ParentNode, counts: Map<number, number>) {
 /** an option's label in the page's language (a language: its name there, and its own name beside it) */
 function optLabel(it: Item, value: string, label: string): string {
   if (it.key !== 'language') return t(label);
-  const own = NATIVE[value as Language] ?? value, here = t(label);
+  const own = value === 'czech' ? 'Čeština' : NATIVE[value as Language], here = t(label);
   return here === own ? own : `${here} · ${own}`;
 }
 
@@ -377,9 +376,6 @@ export class SettingsPanel {
     this.render();
     this.deps.onLoaded?.();
   }
-
-  /** One setting set as its row would set it (the language list at the top of the page). */
-  set(key: string, value: string | null) { return this.put(key, value); }
 
   /** What the file makes of a key's variable (on/off for booleans), else the template default.  The variable may
    *  be set by the key's own line or by a line with the variable's name (NFSU2_ROAM = 1): the row shows what
@@ -639,7 +635,7 @@ export class SettingsPanel {
     if (setInFile && c.t !== 'crews') {               // (the Crews row has none: each crew's x leaves it)
       const r = document.createElement('button'); r.type = 'button'; r.className = 'text-btn'; r.textContent = t('Reset');
       r.setAttribute('aria-label', t('Reset {label}', { label: t(it.label) }));
-      r.title = t('Back to the default ({value})', { value: shown(it, DEFAULTS.get(it.key) ?? '') });
+      r.title = t('Back to the default ({value})', { value: shown(it, this.deps.defaults?.[it.key] ?? DEFAULTS.get(it.key) ?? '') });
       r.onclick = () => void this.put(it.key, null, comp ? [[comp, null]] : []);
       ctl.prepend(r);                                // first: the control keeps its place at the right edge
     }

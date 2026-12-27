@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "cpu.h"
 #include "decls.h"
 #include "fo2_default_binds.h"
@@ -11,6 +12,37 @@
 
 uint32_t g_fe_mgr = 0;
 void overrides_report(void) {}
+
+/* Setup has parsed version.ini by the time it calls sub_0044f340 to read
+ * the saved video/setup options. Give the browser's selection precedence
+ * over both that save and OS language detection. Keep the game's own
+ * language loader and leave the install's product version intact. */
+void __real_sub_0044f340(CPU *c);
+void __wrap_sub_0044f340(CPU *c){
+    static const struct { const char *name; uint32_t file, langid; } languages[] = {
+        {"english", 0, 9}, {"french", 1, 12}, {"german", 2, 7}, {"italian", 3, 16},
+        {"spanish", 4, 10}, {"russian", 5, 25}, {"czech", 6, 5}, {"polish", 8, 21},
+    };
+    const char *name = getenv("NFSU2_LANGUAGE");
+    __real_sub_0044f340(c);
+    if (!name) return;
+    for (unsigned i = 0; i < sizeof languages / sizeof languages[0]; i++){
+        if (strcasecmp(name, languages[i].name)) continue;
+        uint32_t file = languages[i].file;
+        uint32_t table = MR32(0x8da570u);  /* loaded languages.dat */
+        if (!table || file >= MR32(table)){
+            fprintf(stderr, "[fo2] language: %s unavailable; using the install's selection\n", name);
+            return;
+        }
+        MR32(0x8da550u) = file;                 /* DefaultLanguage */
+        MR32(0x8da54cu) = 1;                    /* Languages count */
+        MR32(0x6d5fb8u) = file;                 /* Languages[1].File */
+        MR32(0x6d63b8u) = languages[i].langid;   /* Languages[1].Id */
+        MR32(0x6d6914u) = file;                 /* selected language in setup options */
+        fprintf(stderr, "[fo2] language: %s (language%u.dat)\n", languages[i].name, file);
+        return;
+    }
+}
 
 /* FlatOut enumerates its own DirectInput devices before the page's touch pad
  * exists, so the browser-only virtual pad is not in its controller list.
