@@ -1084,7 +1084,7 @@ async function downloadLog() {
   if (session?.logReport()) await log.waitFor('[watchdog] log download ready', 2000);
   // the last game's copy first, when that game did not get to its end (lastgame.ts)
   const prev = lastGame ? `=== the last game's log, as the page kept it while it ran ===\n${lastGame.log}=== this page's log ===\n` : '';
-  downloadBlob(prev + log.text(), `nfsu2-${stamp()}.log`, 'text/plain');
+  downloadBlob(prev + log.text(), `flatout-${stamp()}.log`, 'text/plain');
 }
 /** what the running game holds now, for each copy of its log (lastgame.ts): what fills a phone's memory as it plays */
 function gameHeld(): string {
